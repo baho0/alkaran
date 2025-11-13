@@ -1,0 +1,30 @@
+#pragma once
+
+#include "core/command/CommandManager.h"
+#include "core/communication/TelemetryManager.h"
+#include "core/connection/ConnectionManager.h"
+#include "core/connection/gcs/GCSConnectionManager.h"
+#include "core/communication/gcs/GCSParser.h"
+#include "core/eventbus/EventBus.h"
+#include "core/eventbus/Events.h"
+
+class EventController {
+public:
+    EventController(EventBus& bus, mavsdk::Mavsdk& mavsdk): bus(bus), mavsdk(mavsdk) {
+        this->init(bus);
+    }
+    ~EventController() = default;
+
+    CommandManager* commandManager;
+    TelemetryManager* telemetryManager;
+    ConnectionManager* connectionManager;
+    GCSConnectionManager* gcsConnectionManager;
+    GCSParser* gcsParser;
+private:
+    // Slots
+    void onPositionEvent(const PositionEvent& event);
+    //
+    void init(EventBus& bus);
+    EventBus& bus;
+    mavsdk::Mavsdk& mavsdk;
+};

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <memory>
+#include "core/connection/ConnectionManager.h"
+#include "core/communication/TelemetryManager.h"
+#include "core/connection/gcs/GCSConnectionManager.h"
+#include "core/communication/gcs/GCSParser.h"
+#include "core/command/CommandManager.h"
+#include "core/eventbus/EventBus.h"
+#include "EventController.h"
+#include <mavsdk/mavsdk.h>
+#include <mavsdk/system.h>
+
+using namespace mavsdk;
+
+class ApplicationManager {
+public:
+    void run();
+    ApplicationManager(){
+        initialize();
+    }
+    ~ApplicationManager() = default;
+
+private:
+    std::unique_ptr<ConnectionManager> connectionManager;
+    std::unique_ptr<CommandManager> commandManager;
+    std::unique_ptr<TelemetryManager> telemetryManager;
+    std::unique_ptr<EventBus> bus;
+    std::unique_ptr<EventController> eventController;
+    std::unique_ptr<GCSConnectionManager> gcsConnectionManager;
+    std::unique_ptr<GCSParser> gcsParser;
+    Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
+    void initialize();
+};
