@@ -5,10 +5,15 @@
 #include <iostream>
 #include "../../eventbus/Events.h"
 #include "../../eventbus/EventBus.h"
+#include <unordered_map>
+#include "GCSCommandHandler.h"
+#include <memory>
 
 class GCSParser {
 public:
-    GCSParser(EventBus& bus) : bus(bus) {}
+    GCSParser(EventBus& bus) : bus(bus) {
+        this->commandHandler = std::make_unique<GCSCommandHandler>(bus);
+    }
 
     void parseData(const std::string& data) {
         try {
@@ -28,26 +33,12 @@ public:
         if(jsonData.contains("command")){
             nlohmann::json command = jsonData["command"];
             if(command.contains("type")){
-                std::string commandType = command["type"];
-
-                // Takeoff Command
-                if(commandType == "takeoff"){
-                    if(command.contains("altitude")){
-                        double altitude = command["altitude"];
-                        std::cout << "GCSParser: Received takeoff command with altitude " << altitude << "\n";
-                        bus.publish(TakeoffRequestEvent{altitude});
-                    }
-                }
-                // Arm Command
-                else if(commandType == "arm"){
-                    std::cout << "GCSParser: Received arm command\n";
-                    bus.publish(ArmRequestEvent{});
-                }
-
+                commandHandler->handleCommand(command);
             }
         }
     }
 
 private:
     EventBus& bus;
+    std::unique_ptr<GCSCommandHandler> commandHandler;
 };

@@ -28,3 +28,9 @@ struct GCSDataReceivedEvent {
 
 struct ArmRequestEvent {
 };
+
+struct DisarmRequestEvent {
+};
+
+struct LandRequestEvent {
+};

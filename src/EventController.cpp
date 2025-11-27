@@ -28,6 +28,20 @@ void EventController::init(EventBus& bus) {
             this->gcsParser->parseData(event.data);
         }
     });
+
+    bus.subscribe<DisarmRequestEvent>([this](const DisarmRequestEvent& event) {
+        if (this->commandManager) {
+            std::cout << "EventController: Processing Disarm Request Event\n";
+            this->commandManager->executeCommand(CommandType::DISARM, this->mavsdk);
+        }
+    });
+
+    bus.subscribe<LandRequestEvent>([this](const LandRequestEvent& event) {
+        if (this->commandManager) {
+            std::cout << "EventController: Processing Land Request Event\n";
+            this->commandManager->executeCommand(CommandType::LANDING, this->mavsdk);
+        }
+    });
 }
 
 void EventController::onPositionEvent(const PositionEvent& event) {

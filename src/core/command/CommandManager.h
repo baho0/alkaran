@@ -1,8 +1,10 @@
 #pragma once
 #include "ICommand.h"
 #include "CommandType.h"
-#include "takeoff/TakeoffCommand.h"
-#include "takeoff/ArmingCommand.h"
+#include "commands/TakeoffCommand.h"
+#include "commands/ArmingCommand.h"
+#include "commands/LandingCommand.h"
+#include "commands/DisarmCommand.h"
 
 class CommandManager {
 public:
@@ -20,6 +22,16 @@ public:
         case CommandType::TAKEOFF: {
             TakeoffCommand takeoffCommand;
             takeoffCommand.execute(mavsdk);
+            break;
+        }
+        case CommandType::LANDING: {
+            LandingCommand landingCommand;
+            landingCommand.execute(mavsdk);
+            break;
+        }
+        case CommandType::DISARM: {
+            DisarmCommand disarmCommand;
+            disarmCommand.execute(mavsdk);
             break;
         }
         default:
