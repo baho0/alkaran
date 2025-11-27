@@ -43,6 +43,24 @@ class GCSCommandHandler {
             {"land", [this](const nlohmann::json& cmd){ 
                 std::cout << "GCSCommandHandler: Processing land command\n";
                 bus.publish(LandRequestEvent{});
+            }},
+            {"mission_upload", [this](const nlohmann::json& cmd){ 
+                if(cmd.contains("mission_id")){
+                    std::string mission_id = cmd["mission_id"];
+                    std::cout << "GCSCommandHandler: Processing mission upload command for mission_id " << mission_id << "\n";
+                    bus.publish(MissionUploadRequestEvent{mission_id});
+                } else {
+                    std::cerr << "GCSCommandHandler: Mission upload command missing 'mission_id' field.\n";
+                }
+            }},
+            {"mission_start", [this](const nlohmann::json& cmd){ 
+                if(cmd.contains("mission_id")){
+                    std::string mission_id = cmd["mission_id"];
+                    std::cout << "GCSCommandHandler: Processing mission start command for mission_id " << mission_id << "\n";
+                    bus.publish(MissionStartRequestEvent{mission_id});
+                } else {
+                    std::cerr << "GCSCommandHandler: Mission start command missing 'mission_id' field.\n";
+                }
             }}
         };
 };

@@ -6,6 +6,7 @@
 #include "core/connection/gcs/GCSConnectionManager.h"
 #include "core/communication/gcs/GCSParser.h"
 #include "core/command/CommandManager.h"
+#include "core/mission/MissionHandler.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
 #include <mavsdk/mavsdk.h>
@@ -29,6 +30,7 @@ private:
     std::unique_ptr<EventController> eventController;
     std::unique_ptr<GCSConnectionManager> gcsConnectionManager;
     std::unique_ptr<GCSParser> gcsParser;
+    std::unique_ptr<MissionHandler> missionHandler;
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();
 };

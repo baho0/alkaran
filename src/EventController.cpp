@@ -21,6 +21,7 @@ void EventController::init(EventBus& bus) {
 
     bus.subscribe<DroneConnectedEvent>([this](const DroneConnectedEvent& event) {
         std::cout << "EventController: Drone connected with System ID: " << event.system_id << "\n";
+        missionHandler->initializeMissionPlugin();
     });
 
     bus.subscribe<GCSDataReceivedEvent>([this](const GCSDataReceivedEvent& event) {
@@ -42,6 +43,37 @@ void EventController::init(EventBus& bus) {
             this->commandManager->executeCommand(CommandType::LANDING, this->mavsdk);
         }
     });
+
+    bus.subscribe<GCSConnectedEvent>([this](const GCSConnectedEvent& event) {
+        std::cout << "EventController: GCS connected with Client FD: " << event.client_fd << "\n";
+    });
+
+    bus.subscribe<MissionReceivedEvent>([this](const MissionReceivedEvent& event) {
+        if (this->missionHandler) {
+            std::cout << "EventController: Processing Mission Received Event with " << event.waypoints.size() << " waypoints for mission_id: " << event.mission_id << "\n";
+            MavMission mission;
+            for (const auto& wp : event.waypoints) {
+                mission.addMissionItem(wp);
+            }
+            this->missionHandler->addMission(event.mission_id, mission);
+            std::cout << "EventController: Mission '" << event.mission_id << "' added successfully. Use mission_upload command to upload it.\n";
+        }
+    });
+
+    bus.subscribe<MissionUploadRequestEvent>([this](const MissionUploadRequestEvent& event) {
+        if (this->missionHandler) {
+            std::cout << "EventController: Processing Mission Upload Request Event for mission_id " << event.mission_id << "\n";
+            this->missionHandler->uploadMission(event.mission_id);
+        }
+    });
+
+    bus.subscribe<MissionStartRequestEvent>([this](const MissionStartRequestEvent& event) {
+        if (this->missionHandler) {
+            std::cout << "EventController: Processing Mission Start Request Event for mission_id " << event.mission_id << "\n";
+            this->missionHandler->startMission(event.mission_id);
+        }
+    });
+
 }
 
 void EventController::onPositionEvent(const PositionEvent& event) {

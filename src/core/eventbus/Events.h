@@ -1,5 +1,9 @@
 #pragma once
 
+#include "../mission/Waypoint.h"
+#include <string>
+#include <vector>
+
 struct PositionEvent {
     double latitude;
     double longitude;
@@ -33,4 +37,17 @@ struct DisarmRequestEvent {
 };
 
 struct LandRequestEvent {
+};
+
+struct MissionReceivedEvent {
+    std::vector<Waypoint> waypoints;
+    std::string mission_id = "default";
+};
+
+struct MissionUploadRequestEvent {
+    std::string mission_id;
+};
+
+struct MissionStartRequestEvent {
+    std::string mission_id;
 };

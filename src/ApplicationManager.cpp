@@ -7,6 +7,7 @@ void ApplicationManager::initialize() {
     this->telemetryManager = std::make_unique<TelemetryManager>(mavsdk, *bus);
     this->eventController = std::make_unique<EventController>(*bus, mavsdk);
     this->gcsConnectionManager = std::make_unique<GCSConnectionManager>(1410, *bus);
+    this->missionHandler = std::make_unique<MissionHandler>(mavsdk, *bus);
     this->gcsParser = std::make_unique<GCSParser>(*bus);
 }
 
@@ -16,6 +17,7 @@ void ApplicationManager::run() {
     this->eventController->connectionManager = this->connectionManager.get();
     this->eventController->gcsConnectionManager = this->gcsConnectionManager.get();
     this->eventController->gcsParser = this->gcsParser.get();
+    this->eventController->missionHandler = this->missionHandler.get();
 
     std::thread connectionThread([this]() {
         if (this->connectionManager->connect(this->mavsdk)) {

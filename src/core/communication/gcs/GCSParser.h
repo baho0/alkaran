@@ -7,12 +7,14 @@
 #include "../../eventbus/EventBus.h"
 #include <unordered_map>
 #include "GCSCommandHandler.h"
+#include "GCSMissionHandler.h"
 #include <memory>
 
 class GCSParser {
 public:
     GCSParser(EventBus& bus) : bus(bus) {
         this->commandHandler = std::make_unique<GCSCommandHandler>(bus);
+        this->missionHandler = std::make_unique<GCSMissionHandler>(bus);
     }
 
     void parseData(const std::string& data) {
@@ -36,9 +38,14 @@ public:
                 commandHandler->handleCommand(command);
             }
         }
+        if(jsonData.contains("mission")){
+            nlohmann::json mission = jsonData["mission"];
+            missionHandler->handleMission(mission);
+        }
     }
 
 private:
     EventBus& bus;
     std::unique_ptr<GCSCommandHandler> commandHandler;
+    std::unique_ptr<GCSMissionHandler> missionHandler;
 };
