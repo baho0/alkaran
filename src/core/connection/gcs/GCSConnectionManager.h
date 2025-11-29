@@ -4,6 +4,7 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <iostream>
 #include "../../eventbus/EventBus.h"
 #include "../../eventbus/Events.h"
@@ -16,25 +17,34 @@ public:
         if (_server_fd != -1) {
             close(_server_fd);
         }
+        if (_client_fd != -1) {
+            close(_client_fd);
+        }
     }
 
     bool start() {
-        _server_fd = socket(AF_INET, SOCK_STREAM, 0);
         if (_server_fd == -1) {
-            return false;
-        }
+            _server_fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (_server_fd == -1) {
+                return false;
+            }
 
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = INADDR_ANY;
-        address.sin_port = htons(_port);
+            // SO_REUSEADDR - port'u hemen yeniden kullanabilmek için
+            int opt = 1;
+            setsockopt(_server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-        if (bind(_server_fd, (struct sockaddr*)&address, sizeof(address)) < 0) {
-            return false;
-        }
+            sockaddr_in address{};
+            address.sin_family = AF_INET;
+            address.sin_addr.s_addr = INADDR_ANY;
+            address.sin_port = htons(_port);
 
-        if (listen(_server_fd, 1) < 0) {
-            return false;
+            if (bind(_server_fd, (struct sockaddr*)&address, sizeof(address)) < 0) {
+                return false;
+            }
+
+            if (listen(_server_fd, 1) < 0) {
+                return false;
+            }
         }
 
         std::cout << "GCSConnectionManager: Waiting for connection on port " << _port << "...\n";
@@ -48,23 +58,54 @@ public:
         }
 
         std::cout << "GCSConnectionManager: Client connected!\n";
+        _is_connected = true;
+
+        int flags = fcntl(_client_fd, F_GETFL, 0);
+        fcntl(_client_fd, F_SETFL, flags | O_NONBLOCK);
 
         return true;
     }
 
-    void sendData(const std::string& data) {
+    bool isConnected() const {
+        return _is_connected;
+    }
+
+    void disconnect() {
         if (_client_fd != -1) {
-            send(_client_fd, data.c_str(), data.size(), 0);
+            close(_client_fd);
+            _client_fd = -1;
+        }
+        _is_connected = false;
+        std::cout << "GCSConnectionManager: Client disconnected\n";
+    }
+
+    void sendData(const std::string& data) {
+        if (_client_fd != -1 && _is_connected) {
+            ssize_t sent = send(_client_fd, data.c_str(), data.size(), MSG_NOSIGNAL);
+            if (sent == -1) {
+                if (errno == EPIPE || errno == ECONNRESET) {
+                    std::cout << "GCSConnectionManager: Send failed - connection lost\n";
+                    disconnect();
+                }
+            }
         }
     }
     
     void receiveData() {
-        if (_client_fd != -1) {
+        if (_client_fd != -1 && _is_connected) {
             char buffer[1024] = {0};
             int valread = read(_client_fd, buffer, 1024);
             if (valread > 0) {
                 std::cout << "GCSConnectionManager: Received: " << std::string(buffer, valread) << "\n";
                 bus.publish(GCSDataReceivedEvent{std::string(buffer, valread)});
+            } else if (valread == 0) {
+                // Connection closed by client
+                std::cout << "GCSConnectionManager: Client closed connection\n";
+                disconnect();
+            } else if (valread == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                // Real error occurred
+                perror("GCSConnectionManager: read error");
+                disconnect();
             }
         }
     }
@@ -73,5 +114,6 @@ private:
     int _port = 1410;
     int _server_fd = -1;
     int _client_fd = -1;
+    bool _is_connected = false;
     EventBus& bus;
 };

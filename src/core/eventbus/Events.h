@@ -3,6 +3,8 @@
 #include "../mission/Waypoint.h"
 #include <string>
 #include <vector>
+#include <mavsdk/plugins/telemetry/telemetry.h>
+#include <mavsdk/mavsdk.h>
 
 struct PositionEvent {
     double latitude;
@@ -55,3 +57,38 @@ struct MissionUploadRequestEvent {
 struct MissionStartRequestEvent {
     std::string mission_id;
 };
+
+
+struct BatteryEvent {
+    float remaining_percent;
+    float voltage_v;
+};
+
+struct FlightModeEvent {
+    std::string mode;
+};
+
+struct HealthEvent {
+    bool is_gyrometer_calibration_ok;
+    bool is_accelerometer_calibration_ok;
+    bool is_magnetometer_calibration_ok;
+    bool is_level_calibration_ok;
+    bool is_local_position_ok;
+    bool is_global_position_ok;
+    bool is_home_position_ok;
+};
+
+struct AttitudeEvent {
+    double yaw;
+    double pitch;
+    double roll;
+};
+
+struct GpsInfoEvent {
+    int num_satellites;
+};
+
+struct RawGpsEvent {
+    double velocity_m_s;
+};
+

@@ -27,13 +27,35 @@ void ApplicationManager::run() {
         }
     });
     connectionThread.detach();
-    
+
     std::thread gcsThread([this]() {
-        if (this->gcsConnectionManager->start()) {
-            while (true) {
-                this->gcsConnectionManager->receiveData();
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                this->gcsConnectionManager->sendData(this->gcsMessageHandler->getMessageJson().dump());
+        while (true) {
+            // Bağlantı bekle ve başlat
+            if (this->gcsConnectionManager->start()) {
+                // Receive thread başlat
+                std::thread receiveThread([this]() {
+                    while (this->gcsConnectionManager->isConnected()) {
+                        this->gcsConnectionManager->receiveData();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    }
+                });
+                
+                // Send loop - bağlantı varken gönder
+                while (this->gcsConnectionManager->isConnected()) {
+                    this->gcsConnectionManager->sendData(this->gcsMessageHandler->getMessageJson().dump() + "\n");
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                
+                // Bağlantı koptu, receive thread'i bekle
+                if (receiveThread.joinable()) {
+                    receiveThread.join();
+                }
+                
+                std::cout << "GCSConnectionManager: Connection lost, waiting for reconnection...\n";
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            } else {
+                // Bağlantı başarısız, tekrar dene
+                std::this_thread::sleep_for(std::chrono::seconds(2));
             }
         }
     });

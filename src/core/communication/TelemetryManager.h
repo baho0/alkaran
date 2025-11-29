@@ -28,6 +28,76 @@ public:
                         position.absolute_altitude_m
                     });
                 });
+                telemetry->subscribe_battery([this](mavsdk::Telemetry::Battery battery) {
+                    bus.publish(BatteryEvent{
+                        battery.remaining_percent,
+                        battery.voltage_v
+                    });
+                });
+                telemetry->subscribe_flight_mode([this](mavsdk::Telemetry::FlightMode mode) {
+                    std::string mode_str = "UNKNOWN";
+                    switch (mode)
+                    {
+                    case mavsdk::Telemetry::FlightMode::Hold:
+                        mode_str = "Hold";
+                        break;
+                    case mavsdk::Telemetry::FlightMode::Takeoff:
+                        mode_str = "Takeoff";
+                        break;
+                    case mavsdk::Telemetry::FlightMode::Land:
+                        mode_str = "Land";
+                        break;
+                    case mavsdk::Telemetry::FlightMode::ReturnToLaunch:
+                        mode_str = "ReturnToLaunch";
+                        break;
+                    case mavsdk::Telemetry::FlightMode::Mission:
+                        mode_str = "Mission";
+                        break;
+                    case mavsdk::Telemetry::FlightMode::Offboard:
+                        mode_str = "Offboard";
+                        break;
+                    case mavsdk::Telemetry::FlightMode::Manual:
+                        mode_str = "Manual";
+                        break;
+                    default:
+                        mode_str = "UNKNOWN";
+                        break;
+                    }
+                    bus.publish(FlightModeEvent{
+                        mode_str
+                    });
+
+                });
+                telemetry->subscribe_health([this](mavsdk::Telemetry::Health health) {
+                    bus.publish(HealthEvent{
+                        health.is_gyrometer_calibration_ok,
+                        health.is_accelerometer_calibration_ok,
+                        health.is_magnetometer_calibration_ok,
+                        health.is_local_position_ok,
+                        health.is_global_position_ok,
+                        health.is_home_position_ok
+                    });
+                });
+                telemetry->subscribe_attitude_euler([this](mavsdk::Telemetry::EulerAngle euler) {
+                    bus.publish(AttitudeEvent{
+                        euler.yaw_deg,
+                        euler.pitch_deg,
+                        euler.roll_deg
+                    });
+                });
+                telemetry->subscribe_gps_info([this](mavsdk::Telemetry::GpsInfo gps_info) {
+                    bus.publish(GpsInfoEvent{
+                        gps_info.num_satellites
+                    });
+                });
+
+                telemetry->subscribe_raw_gps([this](mavsdk::Telemetry::RawGps raw_gps) {
+                    bus.publish(RawGpsEvent{
+                        raw_gps.velocity_m_s
+                    });
+
+                });
+
                 isSubscribed = true;
             }
         }

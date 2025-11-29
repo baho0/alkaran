@@ -90,6 +90,44 @@ void EventController::init(EventBus& bus) {
         }
     });
 
+    bus.subscribe<FlightModeEvent>([this](const FlightModeEvent& event) {
+        this->gcsMessageHandler->getTelemetryData()->flight_mode = event.mode;
+        this->gcsMessageHandler->updateMessage();
+    });
+
+    bus.subscribe<BatteryEvent>([this](const BatteryEvent& event) {
+        this->gcsMessageHandler->getTelemetryData()->battery = event.remaining_percent;
+        this->gcsMessageHandler->updateMessage();
+    });
+
+    bus.subscribe<GpsInfoEvent>([this](const GpsInfoEvent& event) {
+        this->gcsMessageHandler->getTelemetryData()->num_satellites = event.num_satellites;
+        this->gcsMessageHandler->updateMessage();
+    });
+
+    bus.subscribe<RawGpsEvent>([this](const RawGpsEvent& event) {
+        this->gcsMessageHandler->getTelemetryData()->speed = event.velocity_m_s;
+        this->gcsMessageHandler->updateMessage();
+    });
+
+    bus.subscribe<HealthEvent>([this](const HealthEvent& event){
+        this->gcsMessageHandler->getHealthData()->is_gyrometer_calibration_ok = event.is_gyrometer_calibration_ok;
+        this->gcsMessageHandler->getHealthData()->is_accelerometer_calibration_ok = event.is_accelerometer_calibration_ok;
+        this->gcsMessageHandler->getHealthData()->is_magnetometer_calibration_ok = event.is_magnetometer_calibration_ok;
+        this->gcsMessageHandler->getHealthData()->is_level_calibration_ok = event.is_level_calibration_ok;
+        this->gcsMessageHandler->getHealthData()->is_local_position_ok = event.is_local_position_ok;
+        this->gcsMessageHandler->getHealthData()->is_global_position_ok = event.is_global_position_ok;
+        this->gcsMessageHandler->getHealthData()->is_home_position_ok = event.is_home_position_ok;
+        this->gcsMessageHandler->updateMessage();
+    });    
+
+    bus.subscribe<AttitudeEvent>([this](const AttitudeEvent& event){
+        this->gcsMessageHandler->getTelemetryData()->yaw = event.yaw;
+        this->gcsMessageHandler->getTelemetryData()->pitch = event.pitch;
+        this->gcsMessageHandler->getTelemetryData()->roll = event.roll;
+        this->gcsMessageHandler->updateMessage();
+    });
+
 }
 
 void EventController::onPositionEvent(const PositionEvent& event) {

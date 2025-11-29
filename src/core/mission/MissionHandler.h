@@ -42,6 +42,10 @@ public:
             std::cerr << "MissionHandler: Mission '" << missionId << "' not found!\n";
             return;
         }
+
+        for(auto mission : missions){
+            std::cout << "MissionHandler: Mission '" << mission.first << "' has " << mission.second.getMissionItems().size() << " waypoints.\n";
+        }
         
         std::cout << "MissionHandler: Uploading mission '" << missionId << "'\n";
         currentMissionPlan = convertToMissionPlan(missions[missionId]);
