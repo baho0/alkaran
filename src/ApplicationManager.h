@@ -8,6 +8,7 @@
 #include "core/command/CommandManager.h"
 #include "core/mission/MissionHandler.h"
 #include "core/communication/gcs/GCSMessageHandler.h"
+#include "core/config/ConfigManager.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
 #include <mavsdk/mavsdk.h>
@@ -20,6 +21,7 @@ public:
     void run();
     ApplicationManager(){
         initialize();
+        configure();
     }
     ~ApplicationManager() = default;
 
@@ -33,6 +35,8 @@ private:
     std::unique_ptr<GCSParser> gcsParser;
     std::unique_ptr<MissionHandler> missionHandler;
     std::unique_ptr<GCSMessageHandler> gcsMessageHandler;
+    std::unique_ptr<ConfigManager> configManager;
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();
+    void configure();
 };

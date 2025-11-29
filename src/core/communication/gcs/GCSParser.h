@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include "GCSCommandHandler.h"
 #include "GCSMissionHandler.h"
+#include "GCSConfigHandler.h"
 #include <memory>
 
 class GCSParser {
@@ -42,10 +43,15 @@ public:
             nlohmann::json mission = jsonData["mission"];
             missionHandler->handleMission(mission);
         }
+        if(jsonData.contains("config")){
+            nlohmann::json config = jsonData["config"];
+            configHandler->handleConfig(config);
+        }
     }
 
 private:
     EventBus& bus;
     std::unique_ptr<GCSCommandHandler> commandHandler;
     std::unique_ptr<GCSMissionHandler> missionHandler;
+    std::unique_ptr<GCSConfigHandler> configHandler;
 };

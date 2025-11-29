@@ -12,8 +12,23 @@ void EventController::init(EventBus& bus) {
     bus.subscribe<TakeoffRequestEvent>([this](const TakeoffRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Takeoff Request Event to altitude " << event.altitude << "\n";
-            TakeoffCommand takeoffCommand;
-            takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
+            switch (this->configManager->vehicle_type)
+            {
+            case VehicleType::QUADCOPTER: {
+                TakeoffCommand takeoffCommand;
+                takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
+                break;
+            }
+            case VehicleType::FIXED_WING: {
+                FixedWingTakeoffCommand fixedWingTakeoffCommand;
+                fixedWingTakeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
+                break;
+            }
+            default:
+                TakeoffCommand takeoffCommand;
+                takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
+                break;
+            }
         }
     });
 
@@ -126,6 +141,18 @@ void EventController::init(EventBus& bus) {
         this->gcsMessageHandler->getTelemetryData()->pitch = event.pitch;
         this->gcsMessageHandler->getTelemetryData()->roll = event.roll;
         this->gcsMessageHandler->updateMessage();
+    });
+
+    bus.subscribe<VehicleTypeEvent>([this](const VehicleTypeEvent& event){
+        if(event.vehicle_type == "QUADROTOR") {
+            this->configManager->vehicle_type = VehicleType::QUADCOPTER;
+        } else if(event.vehicle_type == "FIXED_WING") {
+            this->configManager->vehicle_type = VehicleType::FIXED_WING;
+        } else if(event.vehicle_type == "VTOL") {
+            this->configManager->vehicle_type = VehicleType::VTOL;
+        } else {
+            std::cerr << "EventController: Unknown vehicle type received: " << event.vehicle_type << "\n";
+        }
     });
 
 }

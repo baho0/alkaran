@@ -4,7 +4,7 @@ using namespace mavsdk;
 
 bool ConnectionManager::connect(Mavsdk& mavsdk) {
     
-    auto connection_result = mavsdk.add_any_connection("udp://:14540");
+    auto connection_result = mavsdk.add_any_connection(this->connection_url);
     if (connection_result != ConnectionResult::Success) {
         std::cerr << "Connection failed: " << connection_result << "\n";
     }

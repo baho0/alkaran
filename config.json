@@ -1,0 +1,5 @@
+{
+    "port": 1410,
+    "connection_url": "udp://:14540",
+    "vehicle_type": "QUADCOPTER"
+}

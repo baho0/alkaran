@@ -6,6 +6,7 @@
 #include "core/connection/gcs/GCSConnectionManager.h"
 #include "core/communication/gcs/GCSMessageHandler.h"
 #include "core/communication/gcs/GCSParser.h"
+#include "core/config/ConfigManager.h"
 #include "core/mission/MissionHandler.h"
 #include "core/eventbus/EventBus.h"
 #include "core/eventbus/Events.h"
@@ -24,6 +25,7 @@ public:
     GCSParser* gcsParser;
     MissionHandler* missionHandler;
     GCSMessageHandler* gcsMessageHandler;
+    ConfigManager* configManager;
     
 private:
     // Slots

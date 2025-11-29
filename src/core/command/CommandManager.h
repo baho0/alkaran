@@ -6,9 +6,12 @@
 #include "commands/LandingCommand.h"
 #include "commands/DisarmCommand.h"
 #include "commands/RtlCommand.h"
+#include "commands/FixedWingTakeoffCommand.h"
+#include "../config/ConfigManager.h"
 
 class CommandManager {
 public:
+    //CommandManager(VehicleType vehicle_type) : vehicle_type(vehicle_type) {}
     CommandManager() = default;
     ~CommandManager() = default;
     /*
@@ -59,4 +62,6 @@ public:
         DisarmCommand disarmCommand;
         disarmCommand.execute(mavsdk);
     }*/
+    
+    VehicleType vehicle_type;
 };

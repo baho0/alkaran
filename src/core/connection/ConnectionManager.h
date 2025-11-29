@@ -14,7 +14,9 @@ public:
     bool connect(mavsdk::Mavsdk& mavsdk);
     void disconnect(){}
     bool getConnectionStatus() const { return isConnected; }
+    void setConnectionUrl(const std::string& url) { connection_url = url; }
 private:
     EventBus& bus;
     bool isConnected = false;
+    std::string connection_url = "udp://:14540";
 };

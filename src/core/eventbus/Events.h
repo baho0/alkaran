@@ -92,3 +92,6 @@ struct RawGpsEvent {
     double velocity_m_s;
 };
 
+struct VehicleTypeEvent {
+    std::string vehicle_type;
+};
