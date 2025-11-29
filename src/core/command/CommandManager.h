@@ -5,6 +5,7 @@
 #include "commands/ArmingCommand.h"
 #include "commands/LandingCommand.h"
 #include "commands/DisarmCommand.h"
+#include "commands/RtlCommand.h"
 
 class CommandManager {
 public:

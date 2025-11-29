@@ -5,5 +5,6 @@ enum class CommandType{
     LAND,
     ARMING,
     DISARM,
-    LANDING
+    LANDING,
+    RTL
 };

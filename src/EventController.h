@@ -4,6 +4,7 @@
 #include "core/communication/TelemetryManager.h"
 #include "core/connection/ConnectionManager.h"
 #include "core/connection/gcs/GCSConnectionManager.h"
+#include "core/communication/gcs/GCSMessageHandler.h"
 #include "core/communication/gcs/GCSParser.h"
 #include "core/mission/MissionHandler.h"
 #include "core/eventbus/EventBus.h"
@@ -22,6 +23,8 @@ public:
     GCSConnectionManager* gcsConnectionManager;
     GCSParser* gcsParser;
     MissionHandler* missionHandler;
+    GCSMessageHandler* gcsMessageHandler;
+    
 private:
     // Slots
     void onPositionEvent(const PositionEvent& event);

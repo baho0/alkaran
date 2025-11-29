@@ -61,6 +61,10 @@ class GCSCommandHandler {
                 } else {
                     std::cerr << "GCSCommandHandler: Mission start command missing 'mission_id' field.\n";
                 }
+            }},
+            {"rtl", [this](const nlohmann::json& cmd){ 
+                std::cout << "GCSCommandHandler: Processing RTL command\n";
+                bus.publish(RtlRequestEvent{});
             }}
         };
 };

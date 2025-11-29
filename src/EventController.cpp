@@ -3,6 +3,10 @@
 void EventController::init(EventBus& bus) {
     bus.subscribe<PositionEvent>([this](const PositionEvent& event) {
         this->onPositionEvent(event);
+        this->gcsMessageHandler->getTelemetryData()->latitude = event.latitude;
+        this->gcsMessageHandler->getTelemetryData()->longitude = event.longitude;
+        this->gcsMessageHandler->getTelemetryData()->altitude = event.altitude;
+        this->gcsMessageHandler->updateMessage();
     });
 
     bus.subscribe<TakeoffRequestEvent>([this](const TakeoffRequestEvent& event) {
@@ -45,6 +49,14 @@ void EventController::init(EventBus& bus) {
             std::cout << "EventController: Processing Land Request Event\n";
             LandingCommand landingCommand;
             landingCommand.execute(this->mavsdk);
+        }
+    });
+
+    bus.subscribe<RtlRequestEvent>([this](const RtlRequestEvent& event) {
+        if (this->commandManager) {
+            std::cout << "EventController: Processing RTL Request Event\n";
+            RtlCommand rtlCommand;
+            rtlCommand.execute(this->mavsdk);
         }
     });
 

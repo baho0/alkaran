@@ -39,6 +39,10 @@ struct DisarmRequestEvent {
 struct LandRequestEvent {
 };
 
+struct RtlRequestEvent {
+
+};
+
 struct MissionReceivedEvent {
     std::vector<Waypoint> waypoints;
     std::string mission_id = "default";
