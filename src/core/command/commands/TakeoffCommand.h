@@ -9,7 +9,12 @@
 
 class TakeoffCommand : public ICommand {
 public:
+
     void execute(mavsdk::Mavsdk& mavsdk) override {
+        execute(mavsdk, 2.5);
+    }
+
+    void execute(mavsdk::Mavsdk& mavsdk, float altitude = 2.5) {
         auto systems = mavsdk.systems();
         if (systems.empty()) {
             std::cerr << "TakeoffCommand: No system connected!\n";
@@ -20,12 +25,21 @@ public:
 
         mavsdk::Action action{system};
 
-        std::cout << "Taking off...\n";
+        float desired_altitude = altitude;
+        auto alt_result = action.set_takeoff_altitude(desired_altitude);
+        if (alt_result != mavsdk::Action::Result::Success) {
+            std::cerr << "Failed to set takeoff altitude: "
+                    << actionResultToString(alt_result) << "\n";
+            return;
+        }
+
+        std::cout << "Taking off to " << desired_altitude << "m ...\n";
         auto takeoff_result = action.takeoff();
         if (takeoff_result != mavsdk::Action::Result::Success) {
             std::cerr << "Takeoff failed: " << actionResultToString(takeoff_result) << "\n";
             return;
         }
+
 
         std::cout << "Takeoff command sent successfully!\n";
     }

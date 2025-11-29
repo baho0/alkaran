@@ -8,14 +8,16 @@ void EventController::init(EventBus& bus) {
     bus.subscribe<TakeoffRequestEvent>([this](const TakeoffRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Takeoff Request Event to altitude " << event.altitude << "\n";
-            this->commandManager->executeCommand(CommandType::TAKEOFF, this->mavsdk);
+            TakeoffCommand takeoffCommand;
+            takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
         }
     });
 
     bus.subscribe<ArmRequestEvent>([this](const ArmRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Arm Request Event\n";
-            this->commandManager->executeCommand(CommandType::ARMING, this->mavsdk);
+            ArmingCommand armingCommand;
+            armingCommand.execute(this->mavsdk);
         }
     });
 
@@ -33,14 +35,16 @@ void EventController::init(EventBus& bus) {
     bus.subscribe<DisarmRequestEvent>([this](const DisarmRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Disarm Request Event\n";
-            this->commandManager->executeCommand(CommandType::DISARM, this->mavsdk);
+            DisarmCommand disarmCommand;
+            disarmCommand.execute(this->mavsdk);
         }
     });
 
     bus.subscribe<LandRequestEvent>([this](const LandRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Land Request Event\n";
-            this->commandManager->executeCommand(CommandType::LANDING, this->mavsdk);
+            LandingCommand landingCommand;
+            landingCommand.execute(this->mavsdk);
         }
     });
 

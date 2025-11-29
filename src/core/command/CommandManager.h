@@ -10,7 +10,7 @@ class CommandManager {
 public:
     CommandManager() = default;
     ~CommandManager() = default;
-
+    /*
     void executeCommand(CommandType commandType, mavsdk::Mavsdk& mavsdk) {
         switch (commandType)
         {
@@ -38,4 +38,24 @@ public:
             break;
         }
     } 
+
+    void executeArmingCommand(mavsdk::Mavsdk& mavsdk) {
+        ArmingCommand armingCommand;
+        armingCommand.execute(mavsdk);
+    }
+
+    void executeTakeoffCommand(mavsdk::Mavsdk& mavsdk, float altitude) {
+        TakeoffCommand takeoffCommand;
+        takeoffCommand.execute(mavsdk, altitude);
+    }
+
+    void executeLandingCommand(mavsdk::Mavsdk& mavsdk) {
+        LandingCommand landingCommand;
+        landingCommand.execute(mavsdk);
+    }
+
+    void executeDisarmCommand(mavsdk::Mavsdk& mavsdk) {
+        DisarmCommand disarmCommand;
+        disarmCommand.execute(mavsdk);
+    }*/
 };
