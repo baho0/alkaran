@@ -95,3 +95,7 @@ struct RawGpsEvent {
 struct VehicleTypeEvent {
     std::string vehicle_type;
 };
+struct Px4StatusEvent {
+    std::string severity; 
+    std::string text;      
+};

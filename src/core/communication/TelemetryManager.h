@@ -5,6 +5,8 @@
 #include <iostream>
 #include <iomanip>
 #include <memory>
+#include <thread>
+#include <chrono>
 #include "../eventbus/EventBus.h"
 #include "../eventbus/Events.h"
 
@@ -97,7 +99,26 @@ public:
                     });
 
                 });
+                telemetry->subscribe_status_text(
+                    [this](const mavsdk::Telemetry::StatusText& st)
+                {
+                    Px4StatusEvent ev;
+                    using S = mavsdk::Telemetry::StatusTextType;
+                    switch (st.type) {
+                    case S::Debug:      ev.severity = "DEBUG";      break;
+                    case S::Info:       ev.severity = "INFO";       break;
+                    case S::Warning:    ev.severity = "WARNING";    break;
+                    case S::Error:      ev.severity = "ERROR";      break;
+                    case S::Critical:   ev.severity = "CRITICAL";   break;
+                    case S::Alert:      ev.severity = "ALERT";      break;
+                    case S::Emergency:  ev.severity = "EMERGENCY";  break;
+                    default:            ev.severity = "UNKNOWN";    break;
+                    }
 
+                    ev.text = st.text; 
+                    bus.publish(ev);
+
+                });
                 isSubscribed = true;
             }
         }

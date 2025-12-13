@@ -15,6 +15,8 @@ public:
     void disconnect(){}
     bool getConnectionStatus() const { return isConnected; }
     void setConnectionUrl(const std::string& url) { connection_url = url; }
+    bool send(const std::string& payload);
+
 private:
     EventBus& bus;
     bool isConnected = false;

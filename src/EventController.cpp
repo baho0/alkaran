@@ -1,4 +1,11 @@
+
 #include "EventController.h"
+#include "core/connection/ConnectionManager.h"
+#include "core/eventbus/EventBus.h"
+#include "core/eventbus/Events.h"
+
+using nlohmann::json;
+
 
 void EventController::init(EventBus& bus) {
     bus.subscribe<PositionEvent>([this](const PositionEvent& event) {
@@ -154,6 +161,21 @@ void EventController::init(EventBus& bus) {
             std::cerr << "EventController: Unknown vehicle type received: " << event.vehicle_type << "\n";
         }
     });
+    bus.subscribe<Px4StatusEvent>([this](const Px4StatusEvent& ev) {
+        if (!this->gcsConnectionManager) {
+            return;
+        }
+
+        json j;
+        j["type"]     = "px4_status";
+        j["severity"] = ev.severity;
+        j["text"]     = ev.text;
+
+        this->gcsConnectionManager->sendData(j.dump() + "\n");
+ 
+    });
+
+    
 
 }
 
