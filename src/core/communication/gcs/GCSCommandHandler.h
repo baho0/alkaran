@@ -65,6 +65,10 @@ class GCSCommandHandler {
             {"rtl", [this](const nlohmann::json& cmd){ 
                 std::cout << "GCSCommandHandler: Processing RTL command\n";
                 bus.publish(RtlRequestEvent{});
+            }},
+            {"set_home", [this](const nlohmann::json& cmd){ 
+                std::cout << "GCSCommandHandler: Processing set home command\n";
+                bus.publish(SetHomeRequestEvent{});
             }}
         };
 };

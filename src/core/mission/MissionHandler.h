@@ -29,7 +29,16 @@ public:
             return;
         }
         std::cout << "MissionHandler: Starting mission '" << missionId << "'\n";
-        mission->start_mission();
+        //mission->start_mission();
+        mavsdk::Action action{mavsdk.systems().at(0)};
+        action.arm();
+        mission->start_mission_async([this](mavsdk::Mission::Result result) {
+            if (result == mavsdk::Mission::Result::Success) {
+                std::cout << "MissionHandler: Mission started successfully!\n";
+            } else {
+                std::cerr << "MissionHandler: Mission start failed: " << result << "\n";
+            }
+        });
     }
 
     void uploadMission(const std::string& missionId) {

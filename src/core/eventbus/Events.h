@@ -99,3 +99,6 @@ struct Px4StatusEvent {
     std::string severity; 
     std::string text;      
 };
+
+struct SetHomeRequestEvent {
+};

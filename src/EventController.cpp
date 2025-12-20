@@ -171,11 +171,19 @@ void EventController::init(EventBus& bus) {
         j["severity"] = ev.severity;
         j["text"]     = ev.text;
 
+        std::cout << "EventController: Sending PX4 Status - Severity: " << ev.severity << ", Text: " << ev.text << "\n";
+
         this->gcsConnectionManager->sendData(j.dump() + "\n");
  
     });
 
-    
+    bus.subscribe<SetHomeRequestEvent>([this](const SetHomeRequestEvent& event) {
+        if (this->commandManager) {
+            std::cout << "EventController: Processing Set Home Request Event\n";
+            //SetHomeCommand setHomeCommand;
+            //setHomeCommand.execute(this->mavsdk);
+        }
+    });
 
 }
 
