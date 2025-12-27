@@ -29,7 +29,7 @@ class GCSMissionHandler {
                     item.latitude_deg = lat;
                     item.longitude_deg = lon;
                     item.relative_altitude_m = alt;
-                    item.speed_m_s = speed;
+                    item.speed_m_s = speed; // Note: mavsdk::MissionRaw::MissionItem does not have speed field directly you need to change by command
                     if(wp.contains("is_fly_through")){
                         item.is_fly_through = wp.value("is_fly_through", true);
                     } else {
@@ -94,9 +94,10 @@ class GCSMissionHandler {
                         }
                     }
 
-                    waypoints.push_back(Waypoint{
-                        item
-                    });
+                    Waypoint waypoint;
+                    waypoint.type = MissionType::MAV_MISSION;
+                    waypoint.missionItem = item;
+                    waypoints.push_back(waypoint);
                 }
 
                 std::string mission_id = "default_mission";

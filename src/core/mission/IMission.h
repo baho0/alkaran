@@ -11,5 +11,5 @@ public:
     virtual void deleteMissionItem(size_t index) = 0;
     virtual const std::vector<Waypoint>& getMissionItems() = 0;
 private:
-    std::vector<Waypoint> _missionItems;
+    //std::vector<Waypoint> _missionItems;
 };

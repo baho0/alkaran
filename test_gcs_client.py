@@ -58,38 +58,45 @@ class GCSTestClient:
                     {
                         "lat": 47.3980,
                         "lon": 8.5456,
-                        "alt": 50.0,
+                        "alt": 20.0,
                         "speed": 15.0,
-                        "is_fly_through": True
+                        "is_fly_through": True,
+                        "acceptance_radius": 5.0
                     },
                     {
                         "lat": 47.4000,
                         "lon": 8.5456,
-                        "alt": 100.0,
+                        "alt": 20.0,
                         "speed": 20.0,
-                        "is_fly_through": True
+                        "is_fly_through": True,
+                        "acceptance_radius": 5.0
                     },
                     {
                         "lat": 47.4000,
                         "lon": 8.5480,
-                        "alt": 100.0,
-                        "speed": 20.0,
-                        "is_fly_through": True
-                    },
-                    {
-                        "lat": 47.3980,
-                        "lon": 8.5480,
-                        "alt": 100.0,
-                        "speed": 20.0,
-                        "is_fly_through": True
-                    },
-                    {
-                        "lat": 47.3980,
-                        "lon": 8.5456,
                         "alt": 10.0,
-                        "speed": 12.0,
+                        "speed": 20.0,
+                        "is_fly_through": True,
+                        "acceptance_radius": 5.0
+                    },
+                    {
+                        "lat": 47.3980,
+                        "lon": 8.5480,
+                        "alt": 10.0,
+                        "speed": 5.0,
+                        "is_fly_through": True,
+                        "acceptance_radius": 5.0,
+                        "yaw_deg": 90.0
+                    },
+                    {
+                        "lat": 47.3980,
+                        "lon": 8.5456,
+                        "alt": 0.0,
+                        "speed": 0.0,
                         "vehicle_action": "LAND",
-                        "is_fly_through": False
+                        "is_fly_through": False,
+                        "acceptance_radius": 3.0,
+                        "yaw_deg": 90.0
                     }
                 ]
             }

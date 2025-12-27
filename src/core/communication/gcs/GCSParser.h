@@ -9,6 +9,7 @@
 #include "GCSCommandHandler.h"
 #include "GCSMissionHandler.h"
 #include "GCSConfigHandler.h"
+#include "GCSRawMissionHandler.h"
 #include <memory>
 
 class GCSParser {
@@ -16,6 +17,7 @@ public:
     GCSParser(EventBus& bus) : bus(bus) {
         this->commandHandler = std::make_unique<GCSCommandHandler>(bus);
         this->missionHandler = std::make_unique<GCSMissionHandler>(bus);
+        this->rawMissionHandler = std::make_unique<GCSRawMissionHandler>(bus);
     }
 
     void parseData(const std::string& data) {
@@ -47,11 +49,16 @@ public:
             nlohmann::json config = jsonData["config"];
             configHandler->handleConfig(config);
         }
+        if(jsonData.contains("raw_mission")){
+            nlohmann::json rawMission = jsonData["raw_mission"];
+            rawMissionHandler->handleMission(rawMission);
+        }
     }
 
 private:
     EventBus& bus;
     std::unique_ptr<GCSCommandHandler> commandHandler;
     std::unique_ptr<GCSMissionHandler> missionHandler;
+    std::unique_ptr<GCSRawMissionHandler> rawMissionHandler;
     std::unique_ptr<GCSConfigHandler> configHandler;
 };

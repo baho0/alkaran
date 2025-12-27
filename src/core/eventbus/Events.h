@@ -50,6 +50,10 @@ struct MissionReceivedEvent {
     std::string mission_id = "default";
 };
 
+struct ChangeSpeedEvent {
+    float speed_m_s;
+};
+
 struct MissionUploadRequestEvent {
     std::string mission_id;
 };

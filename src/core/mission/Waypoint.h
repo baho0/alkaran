@@ -1,8 +1,16 @@
 #pragma once
 
 #include <mavsdk/plugins/mission/mission.h>
+#include <mavsdk/plugins/mission_raw/mission_raw.h>
+
+enum class MissionType {
+    MAV_MISSION,
+    MAV_RAW_MISSION
+};
 
 struct Waypoint
 {
-    mavsdk::Mission::MissionItem missionItem;
+    MissionType type = MissionType::MAV_MISSION;
+    mavsdk::Mission::MissionItem missionItem = {};
+    mavsdk::MissionRaw::MissionItem rawMissionItem = {};
 };
