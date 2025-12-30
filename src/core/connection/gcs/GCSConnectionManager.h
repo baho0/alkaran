@@ -93,19 +93,37 @@ public:
     
     void receiveData() {
         if (_client_fd != -1 && _is_connected) {
+            std::string accumulated_data;
             char buffer[1024] = {0};
-            int valread = read(_client_fd, buffer, 1024);
-            if (valread > 0) {
-                std::cout << "GCSConnectionManager: Received: " << std::string(buffer, valread) << "\n";
-                bus.publish(GCSDataReceivedEvent{std::string(buffer, valread)});
-            } else if (valread == 0) {
-                // Connection closed by client
-                std::cout << "GCSConnectionManager: Client closed connection\n";
-                disconnect();
-            } else if (valread == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
-                // Real error occurred
-                perror("GCSConnectionManager: read error");
-                disconnect();
+            
+            // Read all available data in a loop
+            while (true) {
+                int valread = read(_client_fd, buffer, sizeof(buffer));
+                
+                if (valread > 0) {
+                    accumulated_data.append(buffer, valread);
+                } else if (valread == 0) {
+                    // Connection closed by client
+                    std::cout << "GCSConnectionManager: Client closed connection\n";
+                    disconnect();
+                    return;
+                } else if (valread == -1) {
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        // No more data available right now
+                        break;
+                    } else {
+                        // Real error occurred
+                        perror("GCSConnectionManager: read error");
+                        disconnect();
+                        return;
+                    }
+                }
+            }
+            
+            // Publish all accumulated data if any
+            if (!accumulated_data.empty()) {
+                std::cout << "GCSConnectionManager: Received: " << accumulated_data << "\n";
+                bus.publish(GCSDataReceivedEvent{accumulated_data});
             }
         }
     }
