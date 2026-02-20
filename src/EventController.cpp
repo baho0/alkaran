@@ -1,4 +1,3 @@
-
 #include "EventController.h"
 #include "core/connection/ConnectionManager.h"
 #include "core/eventbus/EventBus.h"
@@ -183,6 +182,14 @@ void EventController::init(EventBus& bus) {
             //SetHomeCommand setHomeCommand;
             //setHomeCommand.execute(this->mavsdk);
         }
+    });
+
+    bus.subscribe<GoToRequestEvent>([this](const GoToRequestEvent& event) {
+        std::cout << "EventController: Processing GoTo Request -> lat=" << event.lat
+                  << " lon=" << event.lon << " alt=" << event.alt << "\n";
+        GoToCommand goToCommand;
+        goToCommand.execute(this->mavsdk, event.lat, event.lon,
+                            static_cast<float>(event.alt), NAN);
     });
 
 }

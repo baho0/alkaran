@@ -106,3 +106,8 @@ struct Px4StatusEvent {
 
 struct SetHomeRequestEvent {
 };
+struct GoToRequestEvent {
+    double lat;
+    double lon;
+    double alt;
+};

@@ -10,6 +10,7 @@
 #include "core/mission/MissionHandler.h"
 #include "core/eventbus/EventBus.h"
 #include "core/eventbus/Events.h"
+#include "core/command/commands/GoToCommand.h"
 
 class EventController {
 public:
@@ -28,9 +29,7 @@ public:
     ConfigManager* configManager;
     
 private:
-    // Slots
     void onPositionEvent(const PositionEvent& event);
-    //
     void init(EventBus& bus);
     EventBus& bus;
     mavsdk::Mavsdk& mavsdk;

@@ -17,8 +17,15 @@ class GCSCommandHandler {
                 std::cerr << "GCSCommandHandler: Command JSON does not contain 'type' field.\n";
                 return;
             }
-            std::cout << "GCSCommandHandler: Handling command: " << commandJson["type"] << "\n";
-            commands[commandJson["type"]](commandJson);
+            std::string type = commandJson["type"];
+            std::cout << "GCSCommandHandler: Handling command: " << type << "\n";
+
+            auto it = commands.find(type);
+            if (it == commands.end()) {
+                std::cerr << "GCSCommandHandler: Unknown command type: " << type << "\n";
+                return;
+            }
+            it->second(commandJson);
         }
     private:
         EventBus& bus;
@@ -69,6 +76,18 @@ class GCSCommandHandler {
             {"set_home", [this](const nlohmann::json& cmd){ 
                 std::cout << "GCSCommandHandler: Processing set home command\n";
                 bus.publish(SetHomeRequestEvent{});
+            }},
+            {"goto", [this](const nlohmann::json& cmd){ 
+                if(cmd.contains("lat") && cmd.contains("lon") && cmd.contains("alt")){
+                    double lat = cmd["lat"];
+                    double lon = cmd["lon"];
+                    double alt = cmd["alt"];
+                    std::cout << "GCSCommandHandler: Processing goto command -> lat=" << lat
+                              << " lon=" << lon << " alt=" << alt << "\n";
+                    bus.publish(GoToRequestEvent{lat, lon, alt});
+                } else {
+                    std::cerr << "GCSCommandHandler: goto command missing lat/lon/alt fields.\n";
+                }
             }}
         };
 };
