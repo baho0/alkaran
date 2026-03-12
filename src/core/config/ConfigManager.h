@@ -42,10 +42,51 @@ public:
                 vehicle_type = VehicleType::VTOL;
             }
         }
+
+        // şartnameden kontrol et yine de
+        if (config_json.contains("competition")) {
+            auto& c = config_json["competition"];
+            comp_server_host = c.value("server_host", comp_server_host);
+            comp_server_port = c.value("server_port", comp_server_port);
+            comp_team_number = c.value("team_number", comp_team_number);
+            comp_username    = c.value("username", comp_username);
+            comp_password    = c.value("password", comp_password);
+            comp_telemetry_hz= c.value("telemetry_rate_hz", comp_telemetry_hz);
+        }
+        if (config_json.contains("target_selection")) {
+            auto& t = config_json["target_selection"];
+            ts_max_distance     = t.value("max_distance_m", ts_max_distance);
+            ts_navigate_timeout = t.value("navigate_timeout_s", ts_navigate_timeout);
+            if (t.contains("weights")) {
+                auto& w = t["weights"];
+                w_dist    = w.value("distance",      w_dist);
+                w_hdg     = w.value("heading_match",  w_hdg);
+                w_cls     = w.value("closing_speed",  w_cls);
+                w_slow    = w.value("rival_speed",    w_slow);
+                w_hss     = w.value("hss_penalty",    w_hss);
+                w_alt     = w.value("altitude",       w_alt);
+            }
+        }
     }
     int gcs_port = 1410;
     std::string default_connection_url = "udp://:14540";
     VehicleType vehicle_type = VehicleType::QUADCOPTER;
+
+    std::string comp_server_host = "127.0.0.1";
+    int    comp_server_port  = 5000;
+    int    comp_team_number  = 0;
+    std::string comp_username, comp_password;
+    double comp_telemetry_hz = 2.0;
+    double ts_max_distance   = 200.0;
+    double ts_navigate_timeout = 5.0;
+
+    /// weightssss
+    double w_dist = 0.50;
+    double w_hdg  = 0.40;
+    double w_cls  = 0.30;
+    double w_slow = 0.20;
+    double w_hss  = 0.60;
+    double w_alt  = 0.15;
 
 private:
     std::ifstream config_file;

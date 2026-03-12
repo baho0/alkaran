@@ -12,6 +12,25 @@ void ApplicationManager::initialize() {
     this->missionHandler = std::make_unique<MissionHandler>(mavsdk, *bus);
     this->gcsParser = std::make_unique<GCSParser>(*bus);
     this->gcsMessageHandler = std::make_unique<GCSMessageHandler>(*bus);
+
+    CompetitionConfig cc;
+    cc.server_host       = this->configManager->comp_server_host;
+    cc.server_port       = this->configManager->comp_server_port;
+    cc.team_number       = this->configManager->comp_team_number;
+    cc.username          = this->configManager->comp_username;
+    cc.password          = this->configManager->comp_password;
+    cc.telemetry_hz      = this->configManager->comp_telemetry_hz;
+    cc.max_distance_m    = this->configManager->ts_max_distance;
+
+    cc.lock_time_s = this->configManager->ts_navigate_timeout;
+    cc.lock_time_s = this->configManager->ts_navigate_timeout;
+    cc.weights.w_distance    = this->configManager->w_dist;
+    cc.weights.w_heading     = this->configManager->w_hdg;
+    cc.weights.w_closing     = this->configManager->w_cls;
+    cc.weights.w_rival_slow  = this->configManager->w_slow;
+    cc.weights.w_hss_penalty = this->configManager->w_hss;
+    cc.weights.w_altitude    = this->configManager->w_alt;
+    this->competitionLoop = std::make_unique<CompetitionLoop>(*bus, cc);
 }
 
 void ApplicationManager::configure() {
@@ -27,6 +46,9 @@ void ApplicationManager::run() {
     this->eventController->missionHandler = this->missionHandler.get();
     this->eventController->gcsMessageHandler = this->gcsMessageHandler.get();
     this->eventController->configManager = this->configManager.get();
+    this->eventController->competitionLoop = this->competitionLoop.get();
+
+    this->competitionLoop->gcsMessageHandler = this->gcsMessageHandler.get();
 
     std::thread connectionThread([this]() {
         if (this->connectionManager->connect(this->mavsdk)) {

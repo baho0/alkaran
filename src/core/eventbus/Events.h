@@ -111,3 +111,6 @@ struct GoToRequestEvent {
     double lon;
     double alt;
 };
+
+struct CompetitionStartEvent {};
+struct CompetitionStopEvent {};

@@ -12,6 +12,8 @@
 #include "core/eventbus/Events.h"
 #include "core/command/commands/GoToCommand.h"
 
+class CompetitionLoop;
+
 class EventController {
 public:
     EventController(EventBus& bus, mavsdk::Mavsdk& mavsdk): bus(bus), mavsdk(mavsdk) {
@@ -27,6 +29,7 @@ public:
     MissionHandler* missionHandler;
     GCSMessageHandler* gcsMessageHandler;
     ConfigManager* configManager;
+    CompetitionLoop* competitionLoop = nullptr;
     
 private:
     void onPositionEvent(const PositionEvent& event);

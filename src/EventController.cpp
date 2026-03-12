@@ -2,6 +2,7 @@
 #include "core/connection/ConnectionManager.h"
 #include "core/eventbus/EventBus.h"
 #include "core/eventbus/Events.h"
+#include "core/competition/CompetitionLoop.h"
 
 using nlohmann::json;
 
@@ -190,6 +191,19 @@ void EventController::init(EventBus& bus) {
         GoToCommand goToCommand;
         goToCommand.execute(this->mavsdk, event.lat, event.lon,
                             static_cast<float>(event.alt), NAN);
+    });
+
+    bus.subscribe<CompetitionStartEvent>([this](const CompetitionStartEvent&) {
+        if (this->competitionLoop) {
+            std::cout << "EventController: Yarışma başlatılıyor!\n";
+            this->competitionLoop->start();
+        }
+    });
+    bus.subscribe<CompetitionStopEvent>([this](const CompetitionStopEvent&) {
+        if (this->competitionLoop) {
+            std::cout << "EventController: Yarışma durduruluyor.\n";
+            this->competitionLoop->stop();
+        }
     });
 
 }

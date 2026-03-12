@@ -11,6 +11,7 @@
 #include "core/config/ConfigManager.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
+#include "core/competition/CompetitionLoop.h"
 #include <mavsdk/mavsdk.h>
 #include <mavsdk/system.h>
 
@@ -36,6 +37,7 @@ private:
     std::unique_ptr<MissionHandler> missionHandler;
     std::unique_ptr<GCSMessageHandler> gcsMessageHandler;
     std::unique_ptr<ConfigManager> configManager;
+    std::unique_ptr<CompetitionLoop> competitionLoop;
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();
     void configure();

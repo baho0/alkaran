@@ -1,5 +1,30 @@
 {
     "port": 1410,
     "connection_url": "udp://:14540",
-    "vehicle_type": "QUADCOPTER"
+    "vehicle_type": "FIXED_WING",
+
+    "competition": {
+        "server_host": "127.0.0.1",
+        "server_port": 5000,
+        "team_number": 42,
+        "username": "testuser",
+        "password": "testpass",
+        "telemetry_rate_hz": 2.0
+    },
+
+    "target_selection": {
+        "max_distance_m": 200.0,
+        "navigate_timeout_s": 5.0,
+
+        "weights": {
+            "_comment": "değişkelerle oynamak gereki",
+
+            "distance":     0.50,
+            "heading_match": 0.40,
+            "closing_speed": 0.30,
+            "rival_speed":   0.20,
+            "hss_penalty":   0.60,
+            "altitude":      0.15
+        }
+    }
 }

@@ -88,6 +88,14 @@ class GCSCommandHandler {
                 } else {
                     std::cerr << "GCSCommandHandler: goto command missing lat/lon/alt fields.\n";
                 }
+            }},
+            {"competition_start", [this](const nlohmann::json& cmd){
+                std::cout << "GCSCommandHandler: Yarışma modu başlatılıyor!\n";
+                bus.publish(CompetitionStartEvent{});
+            }},
+            {"competition_stop", [this](const nlohmann::json& cmd){
+                std::cout << "GCSCommandHandler: Yarışma modu durduruluyor.\n";
+                bus.publish(CompetitionStopEvent{});
             }}
         };
 };

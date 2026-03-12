@@ -21,12 +21,42 @@ public:
     }
 
     void parseData(const std::string& data) {
-        try {
-            nlohmann::json jsonData = nlohmann::json::parse(data);
-            handleJsonData(jsonData);
+        // {"raw_mission":{...}}\n{"command":{...}}
+        
+        std::string remaining = data;
+        while (!remaining.empty()) {
+            size_t start = remaining.find_first_not_of(" \t\r\n");
+            if (start == std::string::npos) break;
+            remaining = remaining.substr(start);
+            if (remaining.empty() || remaining[0] != '{') break;
+            int depth = 0;
+            bool inString = false;
+            bool escaped = false;
+            size_t end = 0;
+            for (size_t i = 0; i < remaining.size(); i++) {
+                char c = remaining[i];
+                if (escaped) { escaped = false; continue; }
+                if (c == '\\') { escaped = true; continue; }
+                if (c == '"') { inString = !inString; continue; }
+                if (inString) continue;
+                if (c == '{') depth++;
+                if (c == '}') { depth--; if (depth == 0) { end = i + 1; break; } }
+            }
 
-        } catch (nlohmann::json::parse_error& e) {
-            std::cerr << "GCSParser: JSON parse error: " << e.what() << "\n";
+            if (end == 0) {
+                std::cerr << "GCSParser: Incomplete JSON, buffering...\n";
+                break;
+            }
+
+            std::string oneJson = remaining.substr(0, end);
+            remaining = remaining.substr(end);
+
+            try {
+                nlohmann::json jsonData = nlohmann::json::parse(oneJson);
+                handleJsonData(jsonData);
+            } catch (nlohmann::json::parse_error& e) {
+                std::cerr << "GCSParser: JSON parse error: " << e.what() << "\n";
+            }
         }
     }
 
