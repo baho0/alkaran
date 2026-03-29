@@ -3,6 +3,7 @@
 #include "core/eventbus/EventBus.h"
 #include "core/eventbus/Events.h"
 #include "core/competition/CompetitionLoop.h"
+#include <mavsdk/plugins/mavlink_passthrough/mavlink_passthrough.h>
 
 using nlohmann::json;
 
@@ -42,8 +43,11 @@ void EventController::init(EventBus& bus) {
     bus.subscribe<ArmRequestEvent>([this](const ArmRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Arm Request Event\n";
-            ArmingCommand armingCommand;
-            armingCommand.execute(this->mavsdk);
+            // Ayrı thread'de çalıştır — ArmingCommand health_all_ok bekliyor, EventBus'ı bloklamamalı
+            std::thread([this]() {
+                ArmingCommand armingCommand;
+                armingCommand.execute(this->mavsdk);
+            }).detach();
         }
     });
 
@@ -178,10 +182,39 @@ void EventController::init(EventBus& bus) {
     });
 
     bus.subscribe<SetHomeRequestEvent>([this](const SetHomeRequestEvent& event) {
-        if (this->commandManager) {
-            std::cout << "EventController: Processing Set Home Request Event\n";
-            //SetHomeCommand setHomeCommand;
-            //setHomeCommand.execute(this->mavsdk);
+        std::cout << "EventController: Processing Set Home Request Event\n";
+        auto systems = this->mavsdk.systems();
+        if (systems.empty()) {
+            std::cerr << "EventController: SetHome failed — no system connected\n";
+            return;
+        }
+        auto system = systems.front();
+        mavsdk::MavlinkPassthrough mavlink_passthrough{system};
+
+        mavsdk::MavlinkPassthrough::CommandLong cmd{};
+        cmd.target_sysid = system->get_system_id();
+        cmd.target_compid = MAV_COMP_ID_AUTOPILOT1;
+        cmd.command = MAV_CMD_DO_SET_HOME;
+        cmd.param1 = event.use_current ? 1.0f : 0.0f;
+        cmd.param2 = 0;
+        cmd.param3 = 0;
+        cmd.param4 = 0;
+        cmd.param5 = event.use_current ? 0 : static_cast<float>(event.lat);
+        cmd.param6 = event.use_current ? 0 : static_cast<float>(event.lon);
+        cmd.param7 = event.use_current ? 0 : static_cast<float>(event.alt);
+
+        if (event.use_current) {
+            std::cout << "EventController: Setting home to CURRENT position\n";
+        } else {
+            std::cout << "EventController: Setting home to lat=" << event.lat
+                      << " lon=" << event.lon << " alt=" << event.alt << "\n";
+        }
+
+        auto result = mavlink_passthrough.send_command_long(cmd);
+        if (result != mavsdk::MavlinkPassthrough::Result::Success) {
+            std::cerr << "EventController: SetHome command failed\n";
+        } else {
+            std::cout << "EventController: SetHome command sent successfully\n";
         }
     });
 

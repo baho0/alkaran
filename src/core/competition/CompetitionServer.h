@@ -4,6 +4,7 @@
 #include "../../third_party/json.hpp"
 #include <vector>
 #include <mutex>
+#include <atomic>
 #include <iostream>
 
 using json = nlohmann::json;
@@ -14,7 +15,6 @@ public:
                       int team_no, const std::string& user, const std::string& pass)
         : http_(host, port), team_no_(team_no), user_(user), pass_(pass) {}
 
-//şarntmane s.5
     bool login() {
         json j; j["kadi"] = user_; j["sifre"] = pass_;
         auto r = http_.post("/api/giris", j.dump());
@@ -23,7 +23,6 @@ public:
         return r.ok;
     }
 
-//şarnatname s.6
     ServerTime getServerTime() {
         ServerTime st;
         auto r = http_.get("/api/sunucusaati");
@@ -39,7 +38,7 @@ public:
         } catch (...) {}
         return st;
     }
-//şartname s.7
+
     std::vector<RivalUAV> sendTelemetry(const CompetitionTelemetryPacket& p) {
         json j;
         j["takim_numarasi"] = p.takim_numarasi;
@@ -86,11 +85,14 @@ public:
             std::cerr << "[Server] Parse hatasi: " << e.what() << "\n";
         }
 
-        { std::lock_guard<std::mutex> lk(mtx_); cached_ = rivals; }
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            cached_ = rivals;
+            cache_version_++;
+        }
         return rivals;
     }
 
-//sartname s.8
     bool reportLock(int saat, int dakika, int saniye, int milisaniye, int otonom) {
         json j;
         j["kilitlenmeBitisZamani"] = {
@@ -103,7 +105,6 @@ public:
         return r.ok;
     }
 
-/// şartname s.9
     bool reportKamikaze(int bSaat, int bDak, int bSan, int bMs,
                         int eSaat, int eDak, int eSan, int eMs,
                         const std::string& qrMetni) {
@@ -121,7 +122,6 @@ public:
         if (r.ok) std::cout << "[Server] Kamikaze bildirildi\n";
         return r.ok;
     }
-/// şartname s.10
 
     QRKoordinat getQRKoordinat() {
         QRKoordinat qr;
@@ -135,7 +135,7 @@ public:
         } catch (...) {}
         return qr;
     }
-/// şartname s.11
+
     std::vector<HSSZone> getHSSZones() {
         std::vector<HSSZone> zones;
         auto r = http_.get("/api/hss_koordinatlari");
@@ -169,6 +169,10 @@ public:
         return cached_;
     }
 
+    uint64_t getCacheVersion() const {
+        return cache_version_.load();
+    }
+
     int teamNo() const { return team_no_; }
 
 private:
@@ -179,4 +183,5 @@ private:
     std::mutex mtx_hss_;
     std::vector<RivalUAV> cached_;
     std::vector<HSSZone>  hss_zones_;
+    std::atomic<uint64_t> cache_version_{0};
 };

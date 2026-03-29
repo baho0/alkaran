@@ -75,6 +75,7 @@ public:
                         health.is_gyrometer_calibration_ok,
                         health.is_accelerometer_calibration_ok,
                         health.is_magnetometer_calibration_ok,
+                        true, 
                         health.is_local_position_ok,
                         health.is_global_position_ok,
                         health.is_home_position_ok

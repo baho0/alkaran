@@ -3,11 +3,8 @@
 #include "../ICommand.h"
 #include <mavsdk/mavsdk.h>
 #include <mavsdk/plugins/action/action.h>
-#include <mavsdk/plugins/mission/mission.h>
 #include <iostream>
 #include <cmath>
-#include <thread>
-#include <chrono>
 
 class GoToCommand : public ICommand {
 public:
@@ -22,18 +19,7 @@ public:
             return;
         }
         auto system = systems.front();
-        mavsdk::Action  action{system};
-        mavsdk::Mission mission{system};
-
-        std::cout << "GoToCommand: Mevcut mission durduruluyor...\n";
-
-        auto pause_result = mission.pause_mission();
-        if (pause_result != mavsdk::Mission::Result::Success) {
-            std::cout << "GoToCommand: pause_mission sonucu: " << pause_result
-                      << " (mission aktif olmayabilir, devam ediliyor)\n";
-        }
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        mavsdk::Action action{system};
 
         std::cout << "GoToCommand: goto_location -> lat=" << lat
                   << " lon=" << lon << " alt=" << alt_amsl << "m (AMSL)\n";

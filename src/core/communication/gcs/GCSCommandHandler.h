@@ -75,7 +75,17 @@ class GCSCommandHandler {
             }},
             {"set_home", [this](const nlohmann::json& cmd){ 
                 std::cout << "GCSCommandHandler: Processing set home command\n";
-                bus.publish(SetHomeRequestEvent{});
+                SetHomeRequestEvent ev;
+                if (cmd.contains("lat") && cmd.contains("lon") && cmd.contains("alt")) {
+                    ev.lat = cmd["lat"];
+                    ev.lon = cmd["lon"];
+                    ev.alt = cmd["alt"];
+                    ev.use_current = false;
+                } else {
+                    ev.lat = 0; ev.lon = 0; ev.alt = 0;
+                    ev.use_current = true;
+                }
+                bus.publish(ev);
             }},
             {"goto", [this](const nlohmann::json& cmd){ 
                 if(cmd.contains("lat") && cmd.contains("lon") && cmd.contains("alt")){

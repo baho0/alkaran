@@ -22,8 +22,11 @@ struct CompetitionConfig {
     std::string username;
     std::string password;
     double      telemetry_hz = 2.0;
-    double      lock_time_s  = 4.0;      
+    double      lock_time_s  = 4.0;
     double      max_distance_m     = 200.0;
+    double      prediction_sec     = 3.0;
+    double      min_angle_change   = 15.0;
+    double      goto_interval_sec  = 1.0;
     TargetWeights weights;
 };
 
@@ -58,7 +61,9 @@ public:
         });
 
         std::cout << "[Competition] Hazir. Takim: " << cfg_.team_number
-                  << " | Kilit suresi: " << cfg_.lock_time_s << "sn\n";
+                  << " | Kilit suresi: " << cfg_.lock_time_s << "sn"
+                  << " | Prediction: " << cfg_.prediction_sec << "sn"
+                  << " | Min aci: " << cfg_.min_angle_change << " derece\n";
     }
 
     ~CompetitionLoop() { stop(); }
@@ -108,9 +113,48 @@ private:
     double my_speed_=0, my_battery_=0;
 
     int current_target_ = 0;
-    double current_track_elapsed_ = 0;   
-    std::set<int> tracked_teams_;       
+    double current_track_elapsed_ = 0;
+    std::set<int> tracked_teams_;
     std::thread tele_thread_, sel_thread_;
+
+    uint64_t last_goto_cache_version_ = 0;
+    double last_goto_bearing_ = -1.0;
+    std::chrono::steady_clock::time_point last_goto_time_{};
+
+    void predictPosition(const RivalUAV& r, double dt,
+                         double& out_lat, double& out_lon, double& out_alt) {
+        double hdg_rad = GeoUtils::degToRad(r.iha_yonelme);
+        double d_north = r.iha_hiz * std::cos(hdg_rad) * dt;
+        double d_east  = r.iha_hiz * std::sin(hdg_rad) * dt;
+        out_lat = r.iha_enlem  + d_north / 111320.0;
+        out_lon = r.iha_boylam + d_east  / (111320.0 * std::cos(GeoUtils::degToRad(r.iha_enlem)));
+        out_alt = r.iha_irtifa;
+    }
+
+    bool shouldSendGoto(double new_bearing, uint64_t current_cache_ver) {
+        if (current_cache_ver == last_goto_cache_version_)
+            return false;
+
+        auto now = std::chrono::steady_clock::now();
+        double since_last = std::chrono::duration<double>(now - last_goto_time_).count();
+        if (since_last < cfg_.goto_interval_sec)
+            return false;
+
+        if (last_goto_bearing_ >= 0) {
+            double diff = GeoUtils::headingDiff(last_goto_bearing_, new_bearing);
+            if (diff < cfg_.min_angle_change)
+                return false;
+        }
+
+        return true;
+    }
+
+    void sendGoto(double lat, double lon, double alt, double bearing, uint64_t cache_ver) {
+        bus_.publish(GoToRequestEvent{lat, lon, alt});
+        last_goto_cache_version_ = cache_ver;
+        last_goto_bearing_ = bearing;
+        last_goto_time_ = std::chrono::steady_clock::now();
+    }
 
     void telemetryLoop() {
         int interval_ms = (int)(1000.0 / cfg_.telemetry_hz);
@@ -178,11 +222,16 @@ private:
                           << " | " << (int)result.best.distance_m << "m"
                           << " | Puan: " << result.best.score << "\n";
 
-                bus_.publish(GoToRequestEvent{
-                    result.best.rival.iha_enlem,
-                    result.best.rival.iha_boylam,
-                    result.best.rival.iha_irtifa
-                });
+                last_goto_cache_version_ = 0;
+                last_goto_bearing_ = -1.0;
+
+                double pred_lat, pred_lon, pred_alt;
+                predictPosition(result.best.rival, cfg_.prediction_sec,
+                               pred_lat, pred_lon, pred_alt);
+
+                double brng = GeoUtils::bearing(lat, lon, pred_lat, pred_lon);
+                sendGoto(pred_lat, pred_lon, pred_alt, brng,
+                        server_->getCacheVersion());
 
                 auto t0 = std::chrono::steady_clock::now();
                 bool lock_completed = false;
@@ -200,13 +249,25 @@ private:
                     }
 
                     auto fresh = server_->getCachedRivals();
+                    uint64_t cache_ver = server_->getCacheVersion();
                     bool found_target = false;
+
                     for (auto& r : fresh) {
                         if (r.takim_numarasi == current_target_) {
                             found_target = true;
-                            bus_.publish(GoToRequestEvent{
-                                r.iha_enlem, r.iha_boylam, r.iha_irtifa
-                            });
+
+                            predictPosition(r, cfg_.prediction_sec,
+                                           pred_lat, pred_lon, pred_alt);
+
+                            { std::lock_guard<std::mutex> lk(mtx_);
+                              lat=my_lat_; lon=my_lon_; }
+                            double new_brng = GeoUtils::bearing(lat, lon,
+                                                                pred_lat, pred_lon);
+
+                            if (shouldSendGoto(new_brng, cache_ver)) {
+                                sendGoto(pred_lat, pred_lon, pred_alt,
+                                        new_brng, cache_ver);
+                            }
                             break;
                         }
                     }
@@ -219,8 +280,8 @@ private:
 
                     { std::lock_guard<std::mutex> lk(mtx_);
                       lat=my_lat_; lon=my_lon_; alt=my_alt_; hdg=my_heading_; spd=my_speed_; }
-                    auto mid_result = selector_->select(lat, lon, alt, hdg, spd, fresh);
-                    sendGcsUpdate(fresh, lat, lon, mid_result);
+
+                    sendGcsUpdate(fresh, lat, lon, result);
 
                     std::this_thread::sleep_for(std::chrono::milliseconds(200));
                 }
@@ -228,9 +289,20 @@ private:
                 if (lock_completed) {
                     tracked_teams_.insert(current_target_);
                     selector_->markTracked(current_target_);
+
+                    auto now = std::chrono::system_clock::now();
+                    auto t = std::chrono::system_clock::to_time_t(now);
+                    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        now.time_since_epoch()).count() % 1000;
+                    auto* gm = std::gmtime(&t);
+
+                    server_->reportLock(gm->tm_hour, gm->tm_min,
+                                       gm->tm_sec, (int)ms, 1);
+
                     std::cout << "[Tracked] T" << current_target_
                               << " tamamlandi. Toplam: "
-                              << tracked_teams_.size() << "\n";
+                              << tracked_teams_.size()
+                              << " | reportLock gonderildi\n";
                 }
 
                 current_track_elapsed_ = 0;
@@ -255,7 +327,6 @@ private:
         cj["track_elapsed"] = current_track_elapsed_;
         cj["lock_time"] = cfg_.lock_time_s;
 
-        // Tracked takımlar listesine burdan ulaş 
         nlohmann::json tarr = nlohmann::json::array();
         for (int t : tracked_teams_) tarr.push_back(t);
         cj["tracked_teams"] = tarr;
