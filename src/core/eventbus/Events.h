@@ -108,7 +108,7 @@ struct SetHomeRequestEvent {
     double lat;
     double lon;
     double alt;
-    bool use_current = true; 
+    bool use_current = true; // true: mevcut pozisyonu kullan, false: verilen lat/lon/alt kullan
 };
 struct GoToRequestEvent {
     double lat;

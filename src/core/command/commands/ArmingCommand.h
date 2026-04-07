@@ -22,6 +22,7 @@ public:
         mavsdk::Telemetry telemetry{system};
         mavsdk::Action action{system};
 
+        // PX4 health check'lerinin geçmesini bekle (max 15 saniye)
         const int max_wait_s = 15;
         int waited = 0;
         while (!telemetry.health_all_ok() && waited < max_wait_s) {

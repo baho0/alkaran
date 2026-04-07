@@ -75,7 +75,7 @@ public:
                         health.is_gyrometer_calibration_ok,
                         health.is_accelerometer_calibration_ok,
                         health.is_magnetometer_calibration_ok,
-                        true, 
+                        true, // is_level_calibration_ok — MAVSDK C++ Health struct'ında bu alan yok, sabit true
                         health.is_local_position_ok,
                         health.is_global_position_ok,
                         health.is_home_position_ok
