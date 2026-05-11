@@ -10,7 +10,7 @@
 struct HttpResponse {
     int         status_code = 0;
     std::string body;
-    bool        ok          = false;
+    bool        ok = false;
 };
 
 class SimpleHttp {
@@ -18,24 +18,56 @@ public:
     SimpleHttp(const std::string& host, int port, int timeout_s = 3)
         : host_(host), port_(port), timeout_(timeout_s) {}
 
+    // Login sonrası cookie sakla
+    void setCookie(const std::string& cookie) { cookie_ = cookie; }
+    const std::string& getCookie() const { return cookie_; }
+
     HttpResponse get(const std::string& path) {
         std::ostringstream r;
         r << "GET " << path << " HTTP/1.1\r\n"
-          << "Host: " << host_ << "\r\nAccept: application/json\r\nConnection: close\r\n\r\n";
-        return send(r.str());
+          << "Host: " << host_ << "\r\n"
+          << "Accept: application/json\r\n";
+        if (!cookie_.empty())
+            r << "Cookie: " << cookie_ << "\r\n";
+        r << "Connection: close\r\n\r\n";
+        auto resp = send(r.str());
+        extractCookie(resp);
+        return resp;
     }
 
     HttpResponse post(const std::string& path, const std::string& json) {
         std::ostringstream r;
         r << "POST " << path << " HTTP/1.1\r\n"
-          << "Host: " << host_ << "\r\nContent-Type: application/json\r\n"
-          << "Content-Length: " << json.size() << "\r\nConnection: close\r\n\r\n" << json;
-        return send(r.str());
+          << "Host: " << host_ << "\r\n"
+          << "Content-Type: application/json\r\n"
+          << "Content-Length: " << json.size() << "\r\n";
+        if (!cookie_.empty())
+            r << "Cookie: " << cookie_ << "\r\n";
+        r << "Connection: close\r\n\r\n" << json;
+        auto resp = send(r.str());
+        extractCookie(resp);
+        return resp;
     }
 
 private:
     std::string host_;
     int port_, timeout_;
+    std::string cookie_;   // ← session cookie burada saklanıyor
+    std::string raw_headers_; // son response header'ları
+
+    // Set-Cookie header'ından session cookie'yi çek
+    void extractCookie(const HttpResponse&) {
+        // raw_headers_ send() içinde dolduruldu
+        std::string key = "Set-Cookie: ";
+        auto pos = raw_headers_.find(key);
+        if (pos == std::string::npos) return;
+        pos += key.size();
+        auto end = raw_headers_.find(';', pos);
+        if (end == std::string::npos)
+            end = raw_headers_.find("\r\n", pos);
+        if (end != std::string::npos)
+            cookie_ = raw_headers_.substr(pos, end - pos);
+    }
 
     HttpResponse send(const std::string& raw) {
         HttpResponse resp;
@@ -68,6 +100,7 @@ private:
 
         auto hdr_end = buf.find("\r\n\r\n");
         if (hdr_end != std::string::npos) {
+            raw_headers_ = buf.substr(0, hdr_end); // header'ları sakla
             auto sp1 = buf.find(' ');
             if (sp1 != std::string::npos) {
                 try { resp.status_code = std::stoi(buf.substr(sp1+1, 3)); } catch(...) {}

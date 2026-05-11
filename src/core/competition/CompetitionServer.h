@@ -142,8 +142,8 @@ public:
         if (!r.ok) return zones;
         try {
             auto resp = json::parse(r.body);
-            if (resp.contains("hpiKordinatlari") && resp["hpiKordinatlari"].is_array()) {
-                for (auto& h : resp["hpiKordinatlari"]) {
+            if (resp.contains("hss_koordinat_bilgileri") && resp["hss_koordinat_bilgileri"].is_array()) {
+                for (auto& h : resp["hss_koordinat_bilgileri"]) {
                     HSSZone z;
                     z.id        = h.value("id", 0);
                     z.enlem     = h.value("hssEnlem", 0.0);

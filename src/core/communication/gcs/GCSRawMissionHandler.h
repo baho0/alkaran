@@ -191,6 +191,36 @@ class GCSRawMissionHandler {
                         rawWaypoint.type = MissionType::MAV_RAW_MISSION;
                         rawWaypoint.rawMissionItem = item;
                         waypoints.push_back(rawWaypoint);
+                    }else if(wp["command"] == "MAV_CMD_NAV_LOITER_UNLIMITED"){
+                        // Görev bitince hover - land yok, sonsuz loiter
+                        mavsdk::MissionRaw::MissionItem item{};
+                        item.seq = seq++;
+                        item.current = 0;
+                        item.command = MAV_CMD_NAV_LOITER_UNLIM;
+                        item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
+                        item.mission_type = MAV_MISSION_TYPE_MISSION;
+                        item.autocontinue = 0; // sonsuz loiter, devam etme
+
+                        if(!wp.contains("lat") || !wp.contains("lon") || !wp.contains("alt")) {
+                            std::cerr << "GCSRawMissionHandler: Loiter unlimited waypoint missing required fields.\n";
+                            continue;
+                        }
+                        double lat = wp["lat"].get<double>();
+                        double lon = wp["lon"].get<double>();
+                        float alt = wp["alt"].get<float>();
+                        item.x = static_cast<int32_t>(lat * 1e7);
+                        item.y = static_cast<int32_t>(lon * 1e7);
+                        item.z = alt;
+
+                        // param3: Loiter radius (pozitif = saat yönü, negatif = ters)
+                        item.param3 = wp.value("loiter_radius", 60.0f);
+
+                        std::cout << "GCSRawMissionHandler: LOITER_UNLIMITED eklendi - hover noktasi.\n";
+
+                        Waypoint rawWaypoint;
+                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
+                        rawWaypoint.rawMissionItem = item;
+                        waypoints.push_back(rawWaypoint);
                     }else if(wp.contains("command") && wp["command"] == "MAV_CMD_NAV_TAKEOFF"){
 
                     }

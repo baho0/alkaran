@@ -45,15 +45,45 @@ public:
             result.reason = "Hicbir rakip " + std::to_string((int)max_distance_m) + "m icinde degil";
             return result;
         }
-        std::vector<RivalUAV> filtered;
+
+        // HSS bölgesi İÇİNDEKİ rakipleri ele — onlara giderken HSS'e gireriz.
+        // Biz HSS dışındayken, HSS içindeki bir rakibi takip etmek mantıksız:
+        // şartname uyarınca 30sn içinde girip çıksak bile riski almaya değmez,
+        // ve rakip HSS sınırını koz olarak kullanıyor olabilir.
+        std::vector<RivalUAV> outside_hss;
+        int rivals_in_hss_count = 0;
         for (auto& r : near) {
+            bool in_any_hss = false;
+            for (auto& z : hss_zones_) {
+                if (GeoUtils::isInsideHSS(r.iha_enlem, r.iha_boylam, z)) {
+                    in_any_hss = true;
+                    break;
+                }
+            }
+            if (in_any_hss) {
+                rivals_in_hss_count++;
+            } else {
+                outside_hss.push_back(r);
+            }
+        }
+        if (rivals_in_hss_count > 0) {
+            std::cout << "[Hedef] " << rivals_in_hss_count
+                      << " rakip HSS icinde, secilemez.\n";
+        }
+        if (outside_hss.empty()) {
+            result.reason = "Yakindaki tum rakipler HSS icinde";
+            return result;
+        }
+
+        std::vector<RivalUAV> filtered;
+        for (auto& r : outside_hss) {
             if (tracked_.find(r.takim_numarasi) == tracked_.end())
                 filtered.push_back(r);
         }
         if (filtered.empty()) {
-            std::cout << "[Hedef] Tum yakin hedefler denenmis, sifirlaniyor\n";
+            std::cout << "[Hedef] Tum yakin (HSS disi) hedefler denenmis, sifirlaniyor\n";
             tracked_.clear();
-            filtered = near;
+            filtered = outside_hss;
         }
 
         std::vector<ScoredTarget> scored;

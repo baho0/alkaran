@@ -226,6 +226,110 @@ void EventController::init(EventBus& bus) {
                             static_cast<float>(event.alt), NAN);
     });
 
+    // GCS "Go & Continue Mission" → kullanıcı haritadan bir WP'ye basar; uçak
+    // o WP'ye gidip mission'ı o item'dan itibaren devam ettirmelidir.
+    //
+    // İki ayrı sorunu birden çözüyoruz:
+    //
+    // 1) PX4 mode geçişi: MAV_CMD_DO_SET_MODE komutu PX4'te resmi olarak
+    //    "deprecated" — bazı sürümlerde fixed-wing HOLD'dan AUTO/MISSION'a
+    //    geçişi reddediyor. PX4 ve QGC'nin standart yöntemi SET_MODE *MAVLink
+    //    mesajı* (msgid 11) göndermek (komut değil). MissionRaw::start_mission
+    //    PX4'e MAV_CMD_MISSION_START gönderir ama bu komut da "şu anki mode
+    //    Mission değilse moda geç" zorlaması yapmaz. Bu yüzden mode'u açıkça
+    //    SET_MODE mesajı ile ayarlıyoruz.
+    //
+    // 2) Off-by-N indeks: GCS'nin gönderdiği wp_index, raw mission upload'taki
+    //    seq ile birebir eşleşmiyor. mainwindow.cpp::sendRawMissionFromTableToFC
+    //    payload'ın başına NAV_TAKEOFF + DO_CHANGE_SPEED, sonuna LOITER_TO_ALT
+    //    + LAND ekliyor. Yani UI'daki marker idx=0 → PX4 seq=2. GCS bunu
+    //    bilmiyor olabileceği için lat/lon'u da gönderiyor; biz raw mission
+    //    içinde en yakın navigasyon item'ını bulup gerçek seq'i kullanıyoruz.
+    //    lat/lon yoksa idx fallback.
+    bus.subscribe<JumpToMissionItemEvent>([this](const JumpToMissionItemEvent& event) {
+        std::cout << "EventController: Processing JumpToMissionItem -> mid='"
+                  << event.mission_id << "' idx=" << event.item_index
+                  << " hint=(" << event.lat << "," << event.lon << ")\n";
+
+        if (!this->missionHandler) {
+            std::cerr << "EventController: missionHandler NULL — JumpToMissionItem yok sayildi.\n";
+            return;
+        }
+
+        std::string mid = event.mission_id;
+        if (mid.empty()) {
+            mid = this->missionHandler->getAnyMissionId();
+            if (mid.empty()) {
+                std::cerr << "EventController: JumpToMissionItem icin yuklu mission yok.\n";
+                return;
+            }
+            std::cout << "EventController: mission_id bostu, fallback='" << mid << "'\n";
+        }
+
+        // ---- (a) lat/lon → gerçek raw mission seq ----
+        int realSeq = -1;
+        if (event.lat != 0.0 && event.lon != 0.0) {
+            realSeq = this->missionHandler->findRawSeqByLatLon(mid, event.lat, event.lon);
+        }
+        if (realSeq < 0) {
+            // Koordinat ipucu yok ya da eşleşme yok → GCS idx'ini kullan.
+            // (Eski/standart Mission planı için zaten doğru olabilir.)
+            realSeq = event.item_index;
+            std::cout << "EventController: realSeq bulunamadi, GCS idx kullaniliyor: "
+                      << realSeq << "\n";
+        } else if (realSeq != event.item_index) {
+            std::cout << "EventController: GCS idx=" << event.item_index
+                      << " → gercek raw seq=" << realSeq
+                      << " (off-by-" << (realSeq - event.item_index)
+                      << " duzeltildi).\n";
+        }
+
+        // ---- (b) PX4'ü AUTO/MISSION moduna al — SET_MODE *MAVLink mesajı* ----
+        // PX4 custom_mode bit-packing:
+        //   custom_main_mode = 4 (AUTO)        → byte 2
+        //   custom_sub_mode  = 4 (AUTO_MISSION) → byte 3
+        // custom_mode = (sub_mode << 24) | (main_mode << 16) = 0x04040000
+        auto systems = this->mavsdk.systems();
+        if (systems.empty()) {
+            std::cerr << "EventController: JumpToMissionItem — sistem bagli degil!\n";
+            return;
+        }
+        auto system = systems.front();
+        mavsdk::MavlinkPassthrough mavlink_passthrough{system};
+
+        const uint8_t  base_mode   = MAV_MODE_FLAG_CUSTOM_MODE_ENABLED; // 1
+        const uint32_t custom_mode =
+            (static_cast<uint32_t>(4) << 24) |  // sub  = AUTO_MISSION
+            (static_cast<uint32_t>(4) << 16);   // main = AUTO
+
+        const uint8_t target_sysid = system->get_system_id();
+
+        auto qres = mavlink_passthrough.queue_message(
+            [target_sysid, base_mode, custom_mode]
+            (auto mavlink_address, uint8_t channel) {
+                mavlink_message_t msg;
+                mavlink_msg_set_mode_pack_chan(
+                    mavlink_address.system_id,
+                    mavlink_address.component_id,
+                    channel,
+                    &msg,
+                    target_sysid,
+                    base_mode,
+                    custom_mode);
+                return msg;
+            });
+        if (qres != mavsdk::MavlinkPassthrough::Result::Success) {
+            std::cerr << "EventController: SET_MODE mesaji gonderilemedi.\n";
+        } else {
+            std::cout << "EventController: SET_MODE -> AUTO/MISSION (custom_mode=0x"
+                      << std::hex << custom_mode << std::dec << ") gonderildi.\n";
+        }
+
+        // ---- (c) Hedef item'a atla + mission'ı (yeniden) başlat ----
+        // PX4 modu Mission'a geçtiyse vehicle bu item'dan itibaren uçar.
+        this->missionHandler->setCurrentItem(mid, realSeq);
+    });
+
     bus.subscribe<CompetitionStartEvent>([this](const CompetitionStartEvent&) {
         if (this->competitionLoop) {
             std::cout << "EventController: Yarışma başlatılıyor!\n";

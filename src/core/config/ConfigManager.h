@@ -52,6 +52,8 @@ public:
             comp_username    = c.value("username", comp_username);
             comp_password    = c.value("password", comp_password);
             comp_telemetry_hz= c.value("telemetry_rate_hz", comp_telemetry_hz);
+            comp_match_duration_s  = c.value("match_duration_s", comp_match_duration_s);
+            comp_hss_safe_margin_m = c.value("hss_safe_margin_m", comp_hss_safe_margin_m);
         }
         if (config_json.contains("target_selection")) {
             auto& t = config_json["target_selection"];
@@ -77,6 +79,8 @@ public:
     int    comp_team_number  = 0;
     std::string comp_username, comp_password;
     double comp_telemetry_hz = 2.0;
+    double comp_match_duration_s  = 900.0;
+    double comp_hss_safe_margin_m = 50.0;
     double ts_max_distance   = 200.0;
     double ts_navigate_timeout = 5.0;
 

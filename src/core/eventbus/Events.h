@@ -32,18 +32,10 @@ struct GCSDataReceivedEvent {
     std::string data;
 };
 
-struct ArmRequestEvent {
-};
-
-struct DisarmRequestEvent {
-};
-
-struct LandRequestEvent {
-};
-
-struct RtlRequestEvent {
-
-};
+struct ArmRequestEvent {};
+struct DisarmRequestEvent {};
+struct LandRequestEvent {};
+struct RtlRequestEvent {};
 
 struct MissionReceivedEvent {
     std::vector<Waypoint> waypoints;
@@ -61,7 +53,6 @@ struct MissionUploadRequestEvent {
 struct MissionStartRequestEvent {
     std::string mission_id;
 };
-
 
 struct BatteryEvent {
     float remaining_percent;
@@ -99,22 +90,84 @@ struct RawGpsEvent {
 struct VehicleTypeEvent {
     std::string vehicle_type;
 };
+
 struct Px4StatusEvent {
-    std::string severity; 
-    std::string text;      
+    std::string severity;
+    std::string text;
 };
 
 struct SetHomeRequestEvent {
     double lat;
     double lon;
     double alt;
-    bool use_current = true; // true: mevcut pozisyonu kullan, false: verilen lat/lon/alt kullan
+    bool use_current = true;
 };
+
 struct GoToRequestEvent {
     double lat;
     double lon;
     double alt;
 };
 
+struct DetectionEvent {
+    int   target_team_id;
+    float cx, cy;
+    float w,  h;
+    float confidence;
+    int   frame_w, frame_h;
+};
+
+struct LockCompleteEvent {
+    int target_team_id;
+    int cx, cy, w, h;
+};
+
 struct CompetitionStartEvent {};
 struct CompetitionStopEvent {};
+
+struct JumpToMissionItemEvent {
+    std::string mission_id;
+    int item_index;
+    double lat = 0.0;
+    double lon = 0.0;
+};
+
+// ─────────────────────────────────────────────────────────────────────────
+// KAMIKAZE — Sartname §6.2
+// ─────────────────────────────────────────────────────────────────────────
+// Sartname §6.2: Savasan IHA gorevi (hava-hava) ile Kamikaze gorevi
+// (yer-hava) ayni musabaka turunda yapilabilir, ama tek seferlik puan
+// kazanilir. Bu yuzden GCS'den hangi modu calistiracagini soyleyen ayri
+// komutlar gerekiyor. Hava savunma sistemi (HSS) kacinmasi her iki modda
+// da calismaya devam ediyor.
+
+enum class MissionMode {
+    AIR_COMBAT = 0,   // varsayilan — Savasan IHA (rakip hava araclarina kilit)
+    KAMIKAZE   = 1    // §6.2: yer hedefi (QR) dalisi
+};
+
+// GCS'den hangi modun aktif olacagini soyler. CompetitionLoop bu event'e
+// gore ic mode_'unu gunceller; baslat/durdur akisini bozmaz.
+struct MissionModeChangeEvent {
+    MissionMode mode;
+};
+
+// Kamikaze gorevini elle (GCS butonu) tetiklemek icin. Sartname zorunlu
+// kilmiyor, ama operator istedigi an dalisa girmek isteyebilir; bunu
+// CompetitionLoop'a bildiririz. Eger MissionMode KAMIKAZE degilse yok
+// sayilir (guvenlik).
+struct KamikazeStartEvent {};
+struct KamikazeAbortEvent {};
+
+// Vision tarafindan QR okundugunda yayinlanir (gercekte D80 Jetson
+// pipeline'i, simdi MockDetector). qr_metni sunucuya bu metni
+// `qrMetni` alaninda gondermek icin kullanilir.
+struct QRDetectedEvent {
+    std::string qr_metni;
+    // Sartname §6.2: QR kodu kilitlenme dortgeninin ICINDE olmali, en az
+    // %5 boyutta. Bu degerler bizi kamikaze paketini ne zaman gonderecegimize
+    // ikna etmek icin gerekli.
+    int cx = 0, cy = 0, w = 0, h = 0;
+    int frame_w = 640, frame_h = 480;
+    float confidence = 0.0f;
+};

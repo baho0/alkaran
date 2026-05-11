@@ -111,4 +111,56 @@ inline bool pathCrossesHSS(double lat1, double lon1, double lat2, double lon2,
     return false;
 }
 
-} 
+// HSS bölgesinden kaçış waypoint hesabı — TANJANT ÇIKIŞI
+// Eski yöntem: bölge merkezinden uçağa doğru çizgiyi uzatıp dışarıda nokta üret.
+// Sorun: uçağın yönelimi hesaba katılmıyor → 180° dönüş gerekebilir → sabit
+//        kanat uçak dönüş arkı bittiğinde bölge içine tekrar düşüyor → spiral.
+// Yeni yöntem: merkez→uçak vektörünü 90° döndürerek iki TANJANT çıkış noktası
+//              üret (sol ve sağ). Uçağın mevcut yönelimine yakın olan tarafı
+//              seç → uçak az dönüşle bölgeye paralel uçar, sonra çıkar.
+// EXTRA_BUFFER: GPS gürültüsü + dönüş yarıçapı için ek tampon.
+inline bool calcEvadePoint(double my_lat, double my_lon,
+                           double my_heading_deg,
+                           const HSSZone& zone,
+                           double safe_margin_m,
+                           double& out_lat, double& out_lon) {
+    double dist = haversine(my_lat, my_lon, zone.enlem, zone.boylam);
+    double safe_radius = zone.yaricap_m + safe_margin_m;
+    if (dist >= safe_radius) return false; // zaten güvende
+
+    // Dönüş yarıçapı (tipik sabit kanat için ~40m) + margin için ek tampon
+    constexpr double EXTRA_BUFFER_M = 40.0;
+    double target_radius = safe_radius + EXTRA_BUFFER_M;
+
+    // Merkez→uçak yönü (radial)
+    double brg_radial = bearing(zone.enlem, zone.boylam, my_lat, my_lon);
+
+    // İki tanjant yönü: radial'in 90° solu ve sağı
+    double brg_left  = std::fmod(brg_radial - 90.0 + 360.0, 360.0);
+    double brg_right = std::fmod(brg_radial + 90.0 + 360.0, 360.0);
+
+    // Hangi tanjant uçağın mevcut yönelimine daha yakın?
+    // headingDiff zaten 0..180 aralığında en kısa açı döndürüyor.
+    double diff_left  = headingDiff(my_heading_deg, brg_left);
+    double diff_right = headingDiff(my_heading_deg, brg_right);
+    double brg_chosen = (diff_left <= diff_right) ? brg_left : brg_right;
+
+    // Tanjant noktasını hesapla: merkez başlangıç noktası, target_radius
+    // mesafesinde, brg_chosen yönünde. Tanjant noktası HSS sınırını teğet
+    // geçtiği için uçak az dönüşle bu noktaya yönelip dışarı çıkabilir.
+    double R    = 6371000.0;
+    double d    = target_radius / R;
+    double lat1 = degToRad(zone.enlem);
+    double lon1 = degToRad(zone.boylam);
+    double b    = degToRad(brg_chosen);
+
+    double lat2 = std::asin(std::sin(lat1) * std::cos(d) +
+                            std::cos(lat1) * std::sin(d) * std::cos(b));
+    double lon2 = lon1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(lat1),
+                                     std::cos(d) - std::sin(lat1) * std::sin(lat2));
+    out_lat = radToDeg(lat2);
+    out_lon = radToDeg(lon2);
+    return true;
+}
+
+} // namespace GeoUtils

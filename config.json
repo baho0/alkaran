@@ -9,7 +9,10 @@
         "team_number": 42,
         "username": "testuser",
         "password": "testpass",
-        "telemetry_rate_hz": 2.0
+        "telemetry_rate_hz": 2.0,
+        "match_duration_s": 900.0,
+        "hss_safe_margin_m": 50.0
+        
     },
 
     "target_selection": {
@@ -17,7 +20,7 @@
         "navigate_timeout_s": 5.0,
 
         "weights": {
-            "_comment": "değişkelerle oynamak gereki",
+            "_comment": "değişkalerle oynamak gerekiyor",
 
             "distance":     0.50,
             "heading_match": 0.40,
