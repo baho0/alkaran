@@ -1,7 +1,7 @@
 #pragma once
-#include <mavsdk/mavsdk.h>
-#include <mavsdk/system.h>
-#include <mavsdk/plugins/telemetry/telemetry.h>
+#include <mavsdk/mavsdk.hpp>
+#include <mavsdk/system.hpp>
+#include <mavsdk/plugins/telemetry/telemetry.hpp>
 #include <iostream>
 #include <iomanip>
 #include <memory>

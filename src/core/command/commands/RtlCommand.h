@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../ICommand.h"
-#include <mavsdk/mavsdk.h>
-#include <mavsdk/plugins/action/action.h>
+#include <mavsdk/mavsdk.hpp>
+#include <mavsdk/plugins/action/action.hpp>
 #include <iostream>
 
 class RtlCommand : public ICommand {

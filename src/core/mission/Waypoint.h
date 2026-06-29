@@ -1,7 +1,7 @@
 #pragma once
 
-#include <mavsdk/plugins/mission/mission.h>
-#include <mavsdk/plugins/mission_raw/mission_raw.h>
+#include <mavsdk/plugins/mission/mission.hpp>
+#include <mavsdk/plugins/mission_raw/mission_raw.hpp>
 
 enum class MissionType {
     MAV_MISSION,

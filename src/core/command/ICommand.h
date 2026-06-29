@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CommandType.h"
-#include <mavsdk/mavsdk.h>
+#include <mavsdk/mavsdk.hpp>
 
 class ICommand {
 public:

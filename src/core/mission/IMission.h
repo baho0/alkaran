@@ -1,6 +1,6 @@
 #pragma once
 #include <vector>
-#include <mavsdk/plugins/mission/mission.h>
+#include <mavsdk/plugins/mission/mission.hpp>
 #include "Waypoint.h"
 
 class IMission {

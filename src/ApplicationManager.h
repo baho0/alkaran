@@ -11,8 +11,8 @@
 #include "core/config/ConfigManager.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
-#include <mavsdk/mavsdk.h>
-#include <mavsdk/system.h>
+#include <mavsdk/mavsdk.hpp>
+#include <mavsdk/system.hpp>
 
 using namespace mavsdk;
 

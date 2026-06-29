@@ -3,8 +3,8 @@
 #include "../mission/Waypoint.h"
 #include <string>
 #include <vector>
-#include <mavsdk/plugins/telemetry/telemetry.h>
-#include <mavsdk/mavsdk.h>
+#include <mavsdk/plugins/telemetry/telemetry.hpp>
+#include <mavsdk/mavsdk.hpp>
 
 struct PositionEvent {
     double latitude;

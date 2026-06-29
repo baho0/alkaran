@@ -1,6 +1,6 @@
 #pragma once
-#include <mavsdk/mavsdk.h>
-#include <mavsdk/system.h>
+#include <mavsdk/mavsdk.hpp>
+#include <mavsdk/system.hpp>
 #include <iostream>
 #include <thread>
 #include <chrono>

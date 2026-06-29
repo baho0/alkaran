@@ -6,9 +6,9 @@
 #include <string>
 #include "../eventbus/EventBus.h"
 #include "../eventbus/Events.h"
-#include <mavsdk/mavsdk.h>
-#include <mavsdk/plugins/mission/mission.h>
-#include <mavsdk/plugins/mission_raw/mission_raw.h>
+#include <mavsdk/mavsdk.hpp>
+#include <mavsdk/plugins/mission/mission.hpp>
+#include <mavsdk/plugins/mission_raw/mission_raw.hpp>
 #include <memory>
 
 class MissionHandler {
@@ -32,6 +32,12 @@ public:
         }
         
         std::cout << "MissionHandler: Starting mission '" << missionId << "'\n";
+
+        // Fotograf cekme aksiyonlarini dogru goreve eslemek icin calismakta olan
+        // gorevi takip et ve ilerleme takibini sifirla.
+        currentRunningMissionId = missionId;
+        lastProgressIndex = -1;
+
         mavsdk::Action action{mavsdk.systems().at(0)};
         action.arm();
         
@@ -112,6 +118,12 @@ public:
         if (!mavsdk.systems().empty()) {
             mission = std::make_unique<mavsdk::Mission>(mavsdk.systems().at(0));
             missionRaw = std::make_unique<mavsdk::MissionRaw>(mavsdk.systems().at(0));
+
+            // Waypoint'lere ulasildikca kamera (fotograf cekme) aksiyonunu
+            // tetikleyebilmek icin gorev ilerlemesini dinle.
+            mission->subscribe_mission_progress([this](mavsdk::Mission::MissionProgress progress) {
+                this->onMissionProgress(progress);
+            });
         }
     }
 
@@ -138,9 +150,47 @@ private:
         }
         return items;
     }
-    
+
+    // Gorev ilerlemesi her degistiginde cagrilir. Ulasilan waypoint'in kamera
+    // aksiyonu TakePhoto ise (mock) fotograf cekme fonksiyonunu tetikler.
+    void onMissionProgress(const mavsdk::Mission::MissionProgress& progress) {
+        // Ayni waypoint icin tekrar tetiklenmeyi onle.
+        if (progress.current < 0 || progress.current == lastProgressIndex) {
+            return;
+        }
+        lastProgressIndex = progress.current;
+
+        auto it = missions.find(currentRunningMissionId);
+        if (it == missions.end()) {
+            return;
+        }
+
+        const auto& items = it->second.getMissionItems();
+        if (progress.current >= static_cast<int>(items.size())) {
+            return;
+        }
+
+        const Waypoint& wp = items[progress.current];
+        if (wp.type == MissionType::MAV_MISSION &&
+            wp.missionItem.camera_action == mavsdk::Mission::MissionItem::CameraAction::TakePhoto) {
+            capturePhoto(progress.current);
+        }
+    }
+
+    // MOCK: Gercek fotograf cekme scripti entegrasyonu buraya eklenecek.
+    void capturePhoto(int waypointIndex) {
+        std::cout << "MissionHandler: [MOCK] Waypoint " << waypointIndex
+                  << " icin fotograf cekiliyor (TakePhoto aksiyonu)\n";
+        // TODO: Burada gercek fotograf cekme scripti/komutu calistirilacak.
+    }
+
     mavsdk::Mission::MissionPlan currentMissionPlan;
     mavsdk::Mavsdk& mavsdk;
     std::unique_ptr<mavsdk::Mission> mission;
     std::unique_ptr<mavsdk::MissionRaw> missionRaw;
+
+    // Fotograf cekme aksiyonu takibi: calismakta olan gorev ve son islenen
+    // ilerleme indeksi (ayni waypoint icin mukerrer tetiklemeyi onlemek icin).
+    std::string currentRunningMissionId;
+    int lastProgressIndex = -1;
 };
