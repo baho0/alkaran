@@ -7,6 +7,8 @@
 #include "../communication/gcs/GCSMessageHandler.h"
 #include "../vision/MockDetector.h"
 #include "../vision/LockTracker.h"
+#include "../vision/QRKamikazeDetector.h"   // ← EKLENDI: gercek kamera (Jetson)
+#include "../vision/MockQRDetector.h"        // ← EKLENDI: SITL (kamera yok)
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -52,6 +54,13 @@ public:
         mockDetector_ = std::make_unique<MockDetector>(bus_);
         kamikaze_     = std::make_unique<KamikazeMission>(bus_, server_.get());
 
+        // ── EKLENDI: QR detector olustur (SITL=mock / gercek=kamera) ──
+#ifdef USE_REAL_CAMERA
+        qrDetector_ = std::make_unique<QRKamikazeDetector>(bus_, QRKamikazeDetector::Config{});
+#else
+        qrDetector_ = std::make_unique<MockQRDetector>(bus_);
+#endif
+
         // Mod degisikligi: GCS'den "kamikaze" veya "air_combat" gelirse
         // hangi gorevin aktif olacagini ayarla. Ikisi de ayni musabakada
         // calisabilir (sartname §6.2: "Bu iki gorev birbirinden ayri yarisma
@@ -69,6 +78,21 @@ public:
                 if (mockDetector_) mockDetector_->setTarget(0);
                 if (lockTracker_)  lockTracker_->reset();
             }
+        });
+
+        // ── EKLENDI: gercek kamerada detector'i faz-bazli ac/kapa ──
+        // KamikazeMission DIVE'a girince QRKamikazeDetector'i aktif et,
+        // RECOVERY/DONE'da kapat. Boylece Jetson bos yere yorulmaz ve
+        // kamikaze disinda yanlis QR tespiti olmaz. Mock'ta etkisiz.
+        bus_.subscribe<KamikazeDiveStartedEvent>([this](const KamikazeDiveStartedEvent&){
+#ifdef USE_REAL_CAMERA
+            if (qrDetector_) qrDetector_->setActive(true);
+#endif
+        });
+        bus_.subscribe<KamikazeRecoveryEvent>([this](const KamikazeRecoveryEvent&){
+#ifdef USE_REAL_CAMERA
+            if (qrDetector_) qrDetector_->setActive(false);
+#endif
         });
 
         bus_.subscribe<LockCompleteEvent>([this](const LockCompleteEvent& e){
@@ -181,6 +205,7 @@ public:
         if (!running_) return;
         running_ = false;
         mockDetector_->stop();
+        if (qrDetector_) qrDetector_->stop();   // ← EKLENDI
         if (kamikaze_) kamikaze_->stop();
         if (gcsMessageHandler) {
             nlohmann::json cj;
@@ -215,6 +240,13 @@ private:
     std::unique_ptr<MockDetector>      mockDetector_;
     std::unique_ptr<LockTracker>       lockTracker_;
     std::unique_ptr<KamikazeMission>   kamikaze_;
+
+    // ← EKLENDI: QR detector (SITL/gercek). Derleme bayragiyla tip secilir.
+#ifdef USE_REAL_CAMERA
+    std::unique_ptr<QRKamikazeDetector> qrDetector_;
+#else
+    std::unique_ptr<MockQRDetector>     qrDetector_;
+#endif
 
     // Sartname §6.2: hangi gorev aktif. Default KAMIKAZE — kullanici
     // "Yarisma Baslat" -> "Kamikaze BASLAT" akisi ile direkt test eder.
@@ -449,7 +481,10 @@ private:
         // yenilenmektedir") — bu yuzden start()'ta bir kez almak yeterli.
         QRKoordinat qr = server_->getQRKoordinat();
         if (qr.enlem != 0.0 || qr.boylam != 0.0) {
-            if (kamikaze_)       kamikaze_->setQRTarget(qr.enlem, qr.boylam);
+            if (kamikaze_)   kamikaze_->setQRTarget(qr.enlem, qr.boylam);
+#ifndef USE_REAL_CAMERA
+            if (qrDetector_) qrDetector_->setQRTarget(qr.enlem, qr.boylam); // ← EKLENDI: mock geometri icin
+#endif
             std::cout << "[Competition] QR cache: " << qr.enlem
                       << ", " << qr.boylam << "\n";
         } else {
@@ -458,6 +493,7 @@ private:
         }
 
         mockDetector_->start();
+        if (qrDetector_) qrDetector_->start();   // ← EKLENDI
         if (kamikaze_) kamikaze_->start();
 
         while (running_) {

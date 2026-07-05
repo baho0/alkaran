@@ -31,27 +31,38 @@ public:
             std::cerr << "MissionHandler: Mission '" << missionId << "' not found!\n";
             return;
         }
-        
+
         std::cout << "MissionHandler: Starting mission '" << missionId << "'\n";
-        mavsdk::Action action{mavsdk.systems().at(0)};
-        action.arm();
-        
+
         // Check if this is a raw mission
-        bool isRawMission = !missions[missionId].getMissionItems().empty() && 
+        bool isRawMission = !missions[missionId].getMissionItems().empty() &&
                            missions[missionId].getMissionItems()[0].type == MissionType::MAV_RAW_MISSION;
-        
+
+
+        mavsdk::Action action{mavsdk.systems().at(0)};
+        auto armResult = action.arm();
+        if (armResult != mavsdk::Action::Result::Success) {
+            std::cerr << "MissionHandler: ARM basarisiz: " << armResult
+                      << " (mission baslatilamiyor).\n";
+            // PX4 arm reddettiyse (preflight check, no valid mission vs.)
+            // start gondermenin anlami yok.
+            return;
+        }
+        std::cout << "MissionHandler: ARM OK.\n";
+
         if (isRawMission) {
             if (!missionRaw) {
                 std::cerr << "MissionHandler: MissionRaw plugin not initialized!\n";
                 return;
             }
-            missionRaw->start_mission_async([this](mavsdk::MissionRaw::Result result) {
-                if (result == mavsdk::MissionRaw::Result::Success) {
-                    std::cout << "MissionHandler: Raw mission started successfully!\n";
-                } else {
-                    std::cerr << "MissionHandler: Raw mission start failed: " << result << "\n";
-                }
-            });
+            // start_mission SENKRON cagrilir ki sonucu ("no valid mission" vb.)
+            // hemen gorebilelim. async'te sonuc kayboluyordu.
+            auto startResult = missionRaw->start_mission();
+            if (startResult == mavsdk::MissionRaw::Result::Success) {
+                std::cout << "MissionHandler: Raw mission started successfully!\n";
+            } else {
+                std::cerr << "MissionHandler: Raw mission start failed: " << startResult << "\n";
+            }
         } else {
             if (!mission) {
                 std::cerr << "MissionHandler: Mission plugin not initialized!\n";
@@ -64,13 +75,12 @@ public:
             } else {
                 std::cerr << "MissionHandler: set_return_to_launch_after_mission failed: " << rtl_result << "\n";
             }
-            mission->start_mission_async([this](mavsdk::Mission::Result result) {
-                if (result == mavsdk::Mission::Result::Success) {
-                    std::cout << "MissionHandler: Mission started successfully!\n";
-                } else {
-                    std::cerr << "MissionHandler: Mission start failed: " << result << "\n";
-                }
-            });
+            auto startResult = mission->start_mission();
+            if (startResult == mavsdk::Mission::Result::Success) {
+                std::cout << "MissionHandler: Mission started successfully!\n";
+            } else {
+                std::cerr << "MissionHandler: Mission start failed: " << startResult << "\n";
+            }
         }
     }
 
@@ -123,16 +133,7 @@ public:
         }
     }
 
-    // Mission'ın o anki current item'ını değiştir ve mission'ı yeniden başlat
-    // (yani MISSION/AUTO moduna geç). PX4 hedef item'a doğrudan uçar ve
-    // sonraki WP'leri sırayla takip eder.
-    //
-    // Kullanım senaryosu: kullanıcı haritadan bir WP'ye "Go To" der → GCS
-    // goto_and_continue gönderir → bu fonksiyon çağrılır.
-    // Eskiden burada sadece set_current_mission_item çağırılıyordu ve önceden
-    // gönderilen action.goto_location komutu uçağı HOLD'a aldığı için mission
-    // asla resume olmuyordu. Şimdi set_current_mission_item başarılı olunca
-    // start_mission ile mode'u MISSION'a alıyoruz.
+
     void setCurrentItem(const std::string& missionId, int itemIndex) {
         if (missions.find(missionId) == missions.end()) {
             std::cerr << "MissionHandler: setCurrentItem mission '" << missionId
@@ -203,16 +204,6 @@ public:
         return missions.begin()->first;
     }
 
-    // Lat/Lon'a en yakın navigasyon item'ının (NAV_WAYPOINT/NAV_LAND/NAV_LOITER_TO_ALT/
-    // NAV_TAKEOFF) raw mission seq'ini döndürür. Bulunamazsa -1.
-    //
-    // Neden buna ihtiyaç var: GCS'nin UI'sındaki marker indeksi, alkaran'ın PX4'e
-    // upload ettiği raw mission'daki seq ile birebir eşleşmiyor. Mission paketinin
-    // başına NAV_TAKEOFF + DO_CHANGE_SPEED gibi prefix item'lar, sonuna LOITER_TO_ALT
-    // ve LAND ekleniyor. Bu yüzden GCS "wp_index=N" derse, PX4 mission item N
-    // genellikle yanlış bir item olur (off-by-2 ya da daha fazla). Lat/Lon
-    // GCS tarafından zaten gönderildiği için en güvenilir yol, raw mission içinde
-    // koordinata en yakın navigasyon item'ını bulup onun gerçek seq'ini kullanmak.
     int findRawSeqByLatLon(const std::string& missionId,
                            double lat, double lon,
                            double maxMeters = 50.0) {
@@ -245,11 +236,7 @@ public:
             }
         }
         if (bestSeq < 0) return -1;
-        // Mesafe (yaklaşık metre): bestSqDeg birimi 1e7-derece-kare.
-        //   sqrt(bestSqDeg) → derece * 1e7
-        //   * 1e-7 → derece
-        //   * 111320 m/derece → metre (enlem yönünde; boylamda cos(lat) faktörü
-        //   ihmal edildi, küçük WP eşleştirme için yeterli yaklaşıklık).
+   
         double approxMeters = std::sqrt(bestSqDeg) * 1e-7 * 111320.0;
         if (approxMeters > maxMeters) {
             std::cerr << "MissionHandler: findRawSeqByLatLon — en yakin item seq="

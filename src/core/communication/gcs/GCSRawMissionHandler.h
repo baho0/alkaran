@@ -76,11 +76,10 @@ class GCSRawMissionHandler {
                         item.x = static_cast<int32_t>(lat * 1e7);
                         item.y = static_cast<int32_t>(lon * 1e7);
                         item.z = alt;
-                        if(wp.contains("is_fly_through")){
-                            item.autocontinue = wp.value("is_fly_through", true);
-                        } else {
-                            item.autocontinue = true; // Default to true if not specified
-                        }
+                        // autocontinue HER ZAMAN 1 olmali; yoksa mission bu item'da durur.
+                        // "is_fly_through" ile karistirilmamali (o param2/acceptance ile ilgili).
+                        item.autocontinue = 1;
+                        // param2: acceptance radius (m). Kucuk = WP'nin daha yakinindan gec.
                         if(wp.contains("acceptance_radius")){
                             item.param2 = wp.value("acceptance_radius", 5.0f);
                         } else {
@@ -119,6 +118,26 @@ class GCSRawMissionHandler {
                         item.x = 0;
                         item.y = 0;
                         item.z = 0;
+
+                        Waypoint rawWaypoint;
+                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
+                        rawWaypoint.rawMissionItem = item;
+                        waypoints.push_back(rawWaypoint);
+                    }else if(wp.contains("command") && wp["command"] == "MAV_CMD_DO_LAND_START") {
+                        // PX4-guvenli: DO_LAND_START koordinatsiz, MAV_FRAME_MISSION.
+                        // (QGC de firmware koordinat istemiyorsa boyle gonderir.)
+                        // Koordinatli/RELATIVE_ALT frame PX4 tarafindan "Invalid
+                        // item" ile reddediliyordu.
+                        mavsdk::MissionRaw::MissionItem item{};
+                        item.seq = seq++;
+                        item.current = 0;
+                        item.command = MAV_CMD_DO_LAND_START;
+                        item.frame = MAV_FRAME_MISSION;
+                        item.mission_type = MAV_MISSION_TYPE_MISSION;
+                        item.autocontinue = 1;
+                        item.param1 = 0; item.param2 = 0; item.param3 = 0; item.param4 = 0;
+                        item.x = 0; item.y = 0; item.z = 0;
+                        std::cout << "GCSRawMissionHandler: DO_LAND_START eklendi (MISSION frame).\n";
 
                         Waypoint rawWaypoint;
                         rawWaypoint.type = MissionType::MAV_RAW_MISSION;
@@ -181,11 +200,9 @@ class GCSRawMissionHandler {
                         // param4: Exit xtrack location: 0 for center, 1 for exit location
                         item.param4 = wp.value("exit_xtrack", 0.0f);
 
-                        if(wp.contains("is_fly_through")){
-                            item.autocontinue = wp.value("is_fly_through", true);
-                        } else {
-                            item.autocontinue = true; // Default to true if not specified
-                        }
+                        // LOITER_TO_ALT hedef irtifaya inince BIR SONRAKI item'a
+                        // (LAND) gecmeli -> autocontinue HER ZAMAN 1.
+                        item.autocontinue = 1;
 
                         Waypoint rawWaypoint;
                         rawWaypoint.type = MissionType::MAV_RAW_MISSION;

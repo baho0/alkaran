@@ -36,6 +36,7 @@ struct ArmRequestEvent {};
 struct DisarmRequestEvent {};
 struct LandRequestEvent {};
 struct RtlRequestEvent {};
+struct HoldRequestEvent {};
 
 struct MissionReceivedEvent {
     std::vector<Waypoint> waypoints;
@@ -170,4 +171,21 @@ struct QRDetectedEvent {
     int cx = 0, cy = 0, w = 0, h = 0;
     int frame_w = 640, frame_h = 480;
     float confidence = 0.0f;
+};
+
+// ─────────────────────────────────────────────────────────────────────────
+// OFFBOARD CONTROL EVENTS — Kamikaze dik dalis kontrolu
+// ─────────────────────────────────────────────────────────────────────────
+// Offboard modunu baslat/birak ve dik dalis stance'ini kontrol et.
+// EventController bu eventleri MAVSDK komutlarina cevirir.
+
+struct OffboardStartEvent {};
+struct OffboardStopEvent {};
+struct KamikazeDiveStartedEvent {};
+struct KamikazeRecoveryEvent    {};
+struct DiveAttitudeEvent {
+    float roll_deg;      // kanatlar duz (dive'da 0)
+    float pitch_deg;     // burun asagi (dive'da ~-50°)
+    float yaw_deg;       // burnu QR'a cevirmek icin
+    float throttle;      // dik dalista dusuk hiz (0.25) vs pullout yuksek (0.85)
 };

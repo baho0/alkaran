@@ -86,6 +86,14 @@ void EventController::init(EventBus& bus) {
         }
     });
 
+    bus.subscribe<HoldRequestEvent>([this](const HoldRequestEvent& event) {
+        if (this->commandManager) {
+            std::cout << "EventController: Processing Hold Request Event\n";
+            HoldCommand holdCommand;
+            holdCommand.execute(this->mavsdk);
+        }
+    });
+
     bus.subscribe<GCSConnectedEvent>([this](const GCSConnectedEvent& event) {
         std::cout << "EventController: GCS connected with Client FD: " << event.client_fd << "\n";
     });
@@ -224,6 +232,46 @@ void EventController::init(EventBus& bus) {
         GoToCommand goToCommand;
         goToCommand.execute(this->mavsdk, event.lat, event.lon,
                             static_cast<float>(event.alt), NAN);
+    });
+
+    // ─────────────────────────────────────────────────────────────────────
+    // KAMIKAZE DIK DALIS — Offboard set_attitude handler'lari (← EKLENDI)
+    // ─────────────────────────────────────────────────────────────────────
+    // KamikazeMission bunlari yayinlar; biz MAVSDK Offboard'a ceviririz.
+    // GoTo ile ayni desen. PX4 fixed-wing'de Offboard position desteklenmez
+    // ama set_attitude DESTEKLENIR (dik dalis bununla yapilir).
+    bus.subscribe<OffboardStartEvent>([this](const OffboardStartEvent&) {
+        if (!offboard_) {
+            if (this->mavsdk.systems().empty()) {
+                std::cerr << "EventController: Offboard — sistem yok\n";
+                return;
+            }
+            offboard_ = std::make_shared<mavsdk::Offboard>(this->mavsdk.systems().front());
+        }
+        // Offboard'i baslatmadan once bir setpoint vermek SART (yoksa reddedilir).
+        mavsdk::Offboard::Attitude att{};
+        att.roll_deg = 0; att.pitch_deg = 0; att.yaw_deg = 0; att.thrust_value = 0.3f;
+        offboard_->set_attitude(att);
+        auto r = offboard_->start();
+        std::cout << "EventController: Offboard start -> " << r << "\n";
+    });
+
+    bus.subscribe<OffboardStopEvent>([this](const OffboardStopEvent&) {
+        if (offboard_ && offboard_->is_active()) {
+            auto r = offboard_->stop();   // PX4 Hold moduna gecer
+            std::cout << "EventController: Offboard stop -> " << r << "\n";
+        }
+    });
+
+    bus.subscribe<DiveAttitudeEvent>([this](const DiveAttitudeEvent& e) {
+        if (!offboard_) return;
+        mavsdk::Offboard::Attitude att{};
+        att.roll_deg     = e.roll_deg;
+        att.pitch_deg    = e.pitch_deg;
+        att.yaw_deg      = e.yaw_deg;
+        att.thrust_value = e.throttle;
+        offboard_->set_attitude(att);
+        // NOT: log basma — 10Hz'de spam olur.
     });
 
     // GCS "Go & Continue Mission" → kullanıcı haritadan bir WP'ye basar; uçak

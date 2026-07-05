@@ -73,6 +73,26 @@ class GCSCommandHandler {
                 std::cout << "GCSCommandHandler: Processing RTL command\n";
                 bus.publish(RtlRequestEvent{});
             }},
+            {"set_mode", [this](const nlohmann::json& cmd){
+                if(!cmd.contains("mode")){
+                    std::cerr << "GCSCommandHandler: set_mode 'mode' alani yok.\n";
+                    return;
+                }
+                std::string mode = cmd["mode"];
+                std::cout << "GCSCommandHandler: set_mode -> " << mode << "\n";
+                if (mode == "HOLD" || mode == "LOITER") {
+                    bus.publish(HoldRequestEvent{});
+                } else if (mode == "LAND") {
+                    bus.publish(LandRequestEvent{});
+                } else if (mode == "RTL" || mode == "RETURN") {
+                    bus.publish(RtlRequestEvent{});
+                } else {
+                    // STABILIZED, MANUAL gibi RC/manuel modlarin GCS'ten
+                    // MAVSDK Action karsiligi yok; sessizce yoksay.
+                    std::cerr << "GCSCommandHandler: desteklenmeyen/yoksayilan mode: "
+                              << mode << "\n";
+                }
+            }},
             {"set_home", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing set home command\n";
                 SetHomeRequestEvent ev;
