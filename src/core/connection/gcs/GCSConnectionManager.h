@@ -9,6 +9,8 @@
 #include <atomic>
 #include <cstring>
 #include <cerrno>
+#include <string>
+#include "../../../third_party/json.hpp"
 #include "../../eventbus/EventBus.h"
 #include "../../eventbus/Events.h"
 
@@ -71,6 +73,7 @@ public:
 
         std::cout << "GCSConnectionManager: Client connected!\n";
         _is_connected = true;
+        resetReceiveState();
 
         int flags = fcntl(_client_fd, F_GETFL, 0);
         fcntl(_client_fd, F_SETFL, flags | O_NONBLOCK);
@@ -88,6 +91,7 @@ public:
             _client_fd = -1;
         }
         _is_connected = false;
+        resetReceiveState();
         std::cout << "GCSConnectionManager: Client disconnected\n";
     }
 
@@ -103,50 +107,106 @@ public:
         }
     }
     
+    // TCP bir bayt akisidir: bir read() cagrisi tam olarak bir mesaja denk
+    // gelmez. Iki mesaj tek okumaya dusebilir ("{...}\n{...}") ya da bir mesaj
+    // iki okumaya bolunebilir. Bu yuzden veri kalici bir tamponda birikir ve
+    // yalnizca newline ile tamamlanmis satirlar mesaj olarak yayinlanir.
     void receiveData() {
-        if (_client_fd != -1 && _is_connected) {
-            std::string accumulated_data;
-            char buffer[1024] = {0};
-            
-            // Read all available data in a loop
-            while (true) {
-                int valread = read(_client_fd, buffer, sizeof(buffer));
-                
-                if (valread > 0) {
-                    if (accumulated_data.size() + valread > kMaxAccumulatedBytes) {
-                        std::cerr << "GCSConnectionManager: Incoming data exceeded "
-                                  << kMaxAccumulatedBytes << " bytes, dropping buffer.\n";
-                        accumulated_data.clear();
-                        continue;
-                    }
-                    accumulated_data.append(buffer, valread);
-                } else if (valread == 0) {
-                    // Connection closed by client
-                    std::cout << "GCSConnectionManager: Client closed connection\n";
-                    disconnect();
-                    return;
-                } else if (valread == -1) {
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        // No more data available right now
-                        break;
-                    } else {
-                        // Real error occurred
-                        perror("GCSConnectionManager: read error");
-                        disconnect();
-                        return;
-                    }
+        if (_client_fd == -1 || !_is_connected) {
+            return;
+        }
+
+        char buffer[4096];
+
+        // Read all available data in a loop
+        while (true) {
+            int valread = read(_client_fd, buffer, sizeof(buffer));
+
+            if (valread > 0) {
+                if (_rx_buffer.size() + static_cast<size_t>(valread) > kMaxAccumulatedBytes) {
+                    std::cerr << "GCSConnectionManager: Incoming message exceeded "
+                              << kMaxAccumulatedBytes
+                              << " bytes, dropping and resyncing at next newline.\n";
+                    _rx_buffer.clear();
+                    _resyncing = true;
                 }
-            }
-            
-            // Publish all accumulated data if any
-            if (!accumulated_data.empty()) {
-                std::cout << "GCSConnectionManager: Received: " << accumulated_data << "\n";
-                bus.publish(GCSDataReceivedEvent{accumulated_data});
+                _rx_buffer.append(buffer, valread);
+            } else if (valread == 0) {
+                // Connection closed by client
+                std::cout << "GCSConnectionManager: Client closed connection\n";
+                disconnect();
+                return;
+            } else {
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    // No more data available right now
+                    break;
+                }
+                // Real error occurred
+                perror("GCSConnectionManager: read error");
+                disconnect();
+                return;
             }
         }
+
+        processReceiveBuffer();
     }
 
 private:
+    void processReceiveBuffer() {
+        // Asilan bir mesajin kalanini at: bir sonraki newline'a kadar ilerle.
+        if (_resyncing) {
+            const size_t nl = _rx_buffer.find('\n');
+            if (nl == std::string::npos) {
+                _rx_buffer.clear();
+                return;
+            }
+            _rx_buffer.erase(0, nl + 1);
+            _resyncing = false;
+            _seen_newline = true;
+        }
+
+        size_t start = 0;
+        size_t nl;
+        while ((nl = _rx_buffer.find('\n', start)) != std::string::npos) {
+            _seen_newline = true;
+            publishMessage(_rx_buffer.substr(start, nl - start));
+            start = nl + 1;
+        }
+        if (start > 0) {
+            _rx_buffer.erase(0, start);
+        }
+
+        // Newline gondermeyen bir istemci icin emniyet: tampon tek basina
+        // gecerli bir JSON belgesiyse mesaj tamamlanmis demektir. accept()
+        // DOM kurmadan sadece dogrular. Bir kez newline gorduysek istemcinin
+        // cerceveleme kullandigini biliriz ve bu yola hic girmeyiz.
+        if (!_seen_newline && !_rx_buffer.empty() && nlohmann::json::accept(_rx_buffer)) {
+            publishMessage(_rx_buffer);
+            _rx_buffer.clear();
+        }
+    }
+
+    void publishMessage(std::string message) {
+        // CRLF gonderen istemciler icin bastaki/sondaki bosluklari kirp.
+        const char* ws = " \t\r\n";
+        const size_t first = message.find_first_not_of(ws);
+        if (first == std::string::npos) {
+            return; // bos satir
+        }
+        const size_t last = message.find_last_not_of(ws);
+        message = message.substr(first, last - first + 1);
+
+        std::cout << "GCSConnectionManager: Received: " << message << "\n";
+        bus.publish(GCSDataReceivedEvent{message});
+    }
+
+    void resetReceiveState() {
+        _rx_buffer.clear();
+        _rx_buffer.shrink_to_fit();
+        _resyncing = false;
+        _seen_newline = false;
+    }
+
     void closeServerSocket() {
         if (_server_fd != -1) {
             close(_server_fd);
@@ -154,9 +214,15 @@ private:
         }
     }
 
-    // Tek seferde biriktirilecek en fazla veri. Surekli veri basan bir istemci
-    // aksi halde bu dongude sinirsiz bellek tuketebilir.
+    // Tek bir mesaj icin biriktirilecek en fazla veri. Newline gondermeyen ya
+    // da surekli veri basan bir istemci aksi halde sinirsiz bellek tuketebilir.
     static constexpr size_t kMaxAccumulatedBytes = 1 * 1024 * 1024;
+
+    // Yarim kalan mesajin bir sonraki read()'e tasinabilmesi icin baglanti
+    // boyunca yasayan tampon (resetReceiveState ile sifirlanir).
+    std::string _rx_buffer;
+    bool _resyncing = false;    // asan mesajin kalani atiliyor
+    bool _seen_newline = false; // istemci newline cerceveleme kullaniyor mu
 
     int _port = 1410;
     int _server_fd = -1;
