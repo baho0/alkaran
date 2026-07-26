@@ -217,6 +217,36 @@ void EventController::init(EventBus& bus) {
         this->gcsConnectionManager->sendData(j.dump() + "\n");
     });
 
+    bus.subscribe<PhotoCapturedEvent>([this](const PhotoCapturedEvent& event) {
+        std::cout << "EventController: Photo captured: " << event.path << "\n";
+        if (!this->gcsConnectionManager) {
+            return;
+        }
+        json j;
+        j["type"]           = "photo_captured";
+        j["path"]           = event.path;
+        j["waypoint_index"] = event.waypoint_index;
+        j["mission_id"]     = event.mission_id;
+        j["lat"]            = event.latitude;
+        j["lon"]            = event.longitude;
+        j["alt"]            = event.altitude;
+        j["geotagged"]      = event.geotagged;
+        this->gcsConnectionManager->sendData(j.dump() + "\n");
+    });
+
+    bus.subscribe<PhotoCaptureFailedEvent>([this](const PhotoCaptureFailedEvent& event) {
+        std::cerr << "EventController: Photo capture failed: " << event.reason << "\n";
+        if (!this->gcsConnectionManager) {
+            return;
+        }
+        json j;
+        j["type"]           = "photo_failed";
+        j["waypoint_index"] = event.waypoint_index;
+        j["mission_id"]     = event.mission_id;
+        j["reason"]         = event.reason;
+        this->gcsConnectionManager->sendData(j.dump() + "\n");
+    });
+
     bus.subscribe<SetHomeRequestEvent>([this](const SetHomeRequestEvent& event) {
         if (this->commandManager) {
             std::cout << "EventController: Processing Set Home Request Event\n";

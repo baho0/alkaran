@@ -27,6 +27,23 @@ target_link_libraries(${PROJECT_NAME}
         MAVSDK::mavsdk
 )
 
+# Fotograflara GPS EXIF gommek icin exiv2 (zorunlu degil).
+# Yoksa fotograflar yine cekilip kaydedilir, sadece geotag atlanir.
+# Raspberry Pi OS: sudo apt install libexiv2-dev
+find_package(exiv2 QUIET)
+if(exiv2_FOUND)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ALKARAN_HAVE_EXIV2)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Exiv2::exiv2lib)
+    message(STATUS "exiv2 bulundu - fotograflara GPS EXIF gomulecek")
+else()
+    message(WARNING
+        "exiv2 bulunamadi - fotograflar kaydedilir ama GPS EXIF GOMULMEZ. "
+        "Etkinlestirmek icin: sudo apt install libexiv2-dev")
+endif()
+
+find_package(Threads REQUIRED)
+target_link_libraries(${PROJECT_NAME} PRIVATE Threads::Threads)
+
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/config.json

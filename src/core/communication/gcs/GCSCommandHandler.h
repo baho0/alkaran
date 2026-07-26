@@ -134,6 +134,13 @@ class GCSCommandHandler {
             {"set_home", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing set home command\n";
                 bus.publish(SetHomeRequestEvent{});
+            }},
+            {"take_photo", [this](const nlohmann::json& cmd){
+                // Gorev disinda, yerde kamera testi icin manuel tetikleme.
+                std::string mission_id;
+                readString(cmd, "mission_id", mission_id);
+                std::cout << "GCSCommandHandler: Processing take photo command\n";
+                bus.publish(PhotoCaptureRequestEvent{-1, mission_id});
             }}
         };
 };

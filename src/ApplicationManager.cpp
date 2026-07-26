@@ -14,6 +14,7 @@ void ApplicationManager::initialize() {
     this->missionHandler = std::make_unique<MissionHandler>(mavsdk, *bus);
     this->gcsParser = std::make_unique<GCSParser>(*bus);
     this->gcsMessageHandler = std::make_unique<GCSMessageHandler>(*bus);
+    this->cameraManager = std::make_unique<CameraManager>(*bus, this->configManager->camera);
 
     // Baglanti islemi run() yerine burada yapilir: EventController constructor'da
     // olaylara abone oluyor, dolayisiyla ilk olay gelmeden once tum isaretciler
@@ -46,6 +47,10 @@ void ApplicationManager::runGuarded(const char* threadName, const std::function<
 }
 
 void ApplicationManager::run() {
+    // Kamerayi hemen isit: ilk waypoint'e gelindiginde sensor coktan akiyor
+    // ve 3A yakinsamis olur, cekim soguk baslatma yasamaz.
+    runGuarded("camera-start", [this]() { this->cameraManager->start(); });
+
     std::thread connectionThread([this]() {
         runGuarded("connection", [this]() {
             this->connectionManager->connect(this->mavsdk);

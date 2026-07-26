@@ -1,5 +1,19 @@
 {
     "port": 1410,
     "connection_url": "udp://:14540",
-    "vehicle_type": "QUADCOPTER"
+    "vehicle_type": "QUADCOPTER",
+    "camera": {
+        "enabled": true,
+        "output_dir": "photos",
+        "width": 4608,
+        "height": 2592,
+        "quality": 93,
+        "autofocus_mode": "manual",
+        "lens_position": 0.0,
+        "full_res_preview": false,
+        "capture_timeout_ms": 8000,
+        "startup_timeout_ms": 6000,
+        "binary": "",
+        "extra_args": ""
+    }
 }

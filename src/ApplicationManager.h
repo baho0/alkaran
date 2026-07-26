@@ -9,6 +9,7 @@
 #include "core/command/CommandManager.h"
 #include "core/mission/MissionHandler.h"
 #include "core/communication/gcs/GCSMessageHandler.h"
+#include "core/camera/CameraManager.h"
 #include "core/config/ConfigManager.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
@@ -37,6 +38,7 @@ private:
     std::unique_ptr<MissionHandler> missionHandler;
     std::unique_ptr<GCSMessageHandler> gcsMessageHandler;
     std::unique_ptr<ConfigManager> configManager;
+    std::unique_ptr<CameraManager> cameraManager;
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();
     void configure();

@@ -244,11 +244,18 @@ private:
         }
     }
 
-    // MOCK: Gercek fotograf cekme scripti entegrasyonu buraya eklenecek.
+    // Cekim istegi olay veriyoluna birakilir; CameraManager bunu kendi is
+    // parcaciginda isler. Boylece MAVSDK'nin gorev ilerleme geri cagrisi
+    // fotograf cekimi boyunca bloke olmaz.
     void capturePhoto(int waypointIndex) {
-        std::cout << "MissionHandler: [MOCK] Waypoint " << waypointIndex
-                  << " icin fotograf cekiliyor (TakePhoto aksiyonu)\n";
-        // TODO: Burada gercek fotograf cekme scripti/komutu calistirilacak.
+        std::string missionId;
+        {
+            std::lock_guard<std::mutex> lock(missionsMutex);
+            missionId = currentRunningMissionId;
+        }
+        std::cout << "MissionHandler: Waypoint " << waypointIndex
+                  << " icin fotograf istegi gonderiliyor (TakePhoto aksiyonu)\n";
+        bus.publish(PhotoCaptureRequestEvent{waypointIndex, missionId});
     }
 
     mavsdk::Mission::MissionPlan currentMissionPlan;

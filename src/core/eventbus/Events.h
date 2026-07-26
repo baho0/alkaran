@@ -108,3 +108,25 @@ struct Px4StatusEvent {
 
 struct SetHomeRequestEvent {
 };
+
+// Waypoint'e ulasildiginda (veya GCS'ten manuel olarak) fotograf istegi.
+struct PhotoCaptureRequestEvent {
+    int waypoint_index = -1; // -1 = manuel/GCS tetiklemesi
+    std::string mission_id;
+};
+
+struct PhotoCapturedEvent {
+    std::string path;
+    int waypoint_index = -1;
+    std::string mission_id;
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double altitude = 0.0;
+    bool geotagged = false; // GPS EXIF gomulebildi mi
+};
+
+struct PhotoCaptureFailedEvent {
+    int waypoint_index = -1;
+    std::string mission_id;
+    std::string reason;
+};
