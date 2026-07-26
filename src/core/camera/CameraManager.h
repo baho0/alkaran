@@ -58,9 +58,15 @@ private:
     bool spawnCamera();
     void terminateCamera();
     bool cameraAlive();
+    pid_t forkChild(const std::vector<std::string>& args) const;
     std::vector<std::string> buildCameraArgs() const;
     int nextFrameIndex() const;
     std::string resolveBinary() const;
+
+    // --- teshis ---
+    void logDiagnostics();
+    std::string readLogTail(off_t from, size_t maxBytes) const;
+    off_t logSize() const;
 
     // --- cekim ---
     void workerLoop();
@@ -76,6 +82,7 @@ private:
     EventBus& _bus;
     CameraConfig _config;
     std::string _binary;
+    std::string _log_path; // kamera surecinin kendi ciktisi
 
     std::thread _worker;
     std::atomic<bool> _running{false};
@@ -86,6 +93,8 @@ private:
     std::atomic<pid_t> _camera_pid{-1};
     std::atomic<bool> _camera_ready{false};
     int _spawn_failures = 0;
+    int _last_status = 0; // son biten kamera surecinin waitpid durumu
+    bool _diagnostics_logged = false;
     std::string _last_photo_path;
 
     // Kamera geri cagrilarindan gelen son telemetri.

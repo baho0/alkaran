@@ -4,12 +4,23 @@
 #include "core/eventbus/EventBus.h"
 #include "core/eventbus/Events.h"
 
+#include <cmath>
+#include <limits>
+#include <string>
+
 using nlohmann::json;
 
 
 void EventController::init(EventBus& bus) {
+    bus.subscribe<GotoRequestEvent>([this](const GotoRequestEvent& event) {
+        this->onGotoRequest(event);
+    });
+
     bus.subscribe<PositionEvent>([this](const PositionEvent& event) {
         this->onPositionEvent(event);
+        this->lastAbsoluteAltitude = event.altitude;
+        this->lastRelativeAltitude = event.relative_altitude;
+        this->havePosition = true;
         if (!this->gcsMessageHandler) {
             return;
         }
@@ -217,6 +228,21 @@ void EventController::init(EventBus& bus) {
         this->gcsConnectionManager->sendData(j.dump() + "\n");
     });
 
+    bus.subscribe<GotoResultEvent>([this](const GotoResultEvent& event) {
+        if (!this->gcsConnectionManager) {
+            return;
+        }
+        json j;
+        j["type"]     = "goto_result";
+        j["success"]  = event.success;
+        j["message"]  = event.message;
+        j["lat"]      = event.latitude;
+        j["lon"]      = event.longitude;
+        // Araca gercekte gonderilen AMSL irtifa - GCS ne yorumlandigini gorsun.
+        j["alt_amsl"] = event.absolute_altitude;
+        this->gcsConnectionManager->sendData(j.dump() + "\n");
+    });
+
     bus.subscribe<MissionUploadResultEvent>([this](const MissionUploadResultEvent& event) {
         if (!this->gcsConnectionManager) {
             return;
@@ -279,6 +305,65 @@ void EventController::init(EventBus& bus) {
         }
     });
 
+}
+
+// "goto" istegini isler. Kritik nokta: MAVSDK goto_location AMSL irtifa ister,
+// GCS ise (gorev formatiyla tutarli olarak) genelde goreli irtifa gonderir.
+// Cevrim referansi telemetriden gelir: home_amsl = mevcut_amsl - mevcut_goreli.
+void EventController::onGotoRequest(const GotoRequestEvent& event) {
+    auto reject = [this, &event](const std::string& reason) {
+        std::cerr << "EventController: Goto rejected - " << reason << "\n";
+        GotoResultEvent result;
+        result.success = false;
+        result.message = reason;
+        result.latitude = event.latitude;
+        result.longitude = event.longitude;
+        this->bus.publish(result);
+    };
+
+    double absolute_altitude = event.altitude;
+
+    if (event.altitude_is_relative) {
+        if (!this->havePosition) {
+            // Referans olmadan cevrim yapilamaz. Tahmin etmek yerine reddet:
+            // yanlis bir AMSL degeri araci yere surer.
+            reject("cannot convert relative altitude without a position fix yet");
+            return;
+        }
+        if (event.altitude <= 0.0) {
+            reject("relative altitude must be greater than 0 "
+                   "(use alt_type=absolute if you really mean AMSL)");
+            return;
+        }
+        const double home_amsl = this->lastAbsoluteAltitude - this->lastRelativeAltitude;
+        absolute_altitude = home_amsl + event.altitude;
+        std::cout << "EventController: Goto altitude " << event.altitude
+                  << " m relative -> " << absolute_altitude << " m AMSL (home "
+                  << home_amsl << " m)\n";
+    }
+
+    if (!std::isfinite(absolute_altitude) || absolute_altitude < -500.0 ||
+        absolute_altitude > 10000.0) {
+        reject("resulting altitude out of range: " + std::to_string(absolute_altitude) + " m AMSL");
+        return;
+    }
+
+    std::cout << "EventController: Processing Goto Request Event\n";
+
+    GotoCommand gotoCommand;
+    std::string message;
+    const float yaw = event.has_yaw ? event.yaw_deg
+                                    : std::numeric_limits<float>::quiet_NaN();
+    const bool ok = gotoCommand.execute(this->mavsdk, event.latitude, event.longitude,
+                                        static_cast<float>(absolute_altitude), yaw, message);
+
+    GotoResultEvent result;
+    result.success = ok;
+    result.message = message;
+    result.latitude = event.latitude;
+    result.longitude = event.longitude;
+    result.absolute_altitude = absolute_altitude;
+    this->bus.publish(result);
 }
 
 void EventController::onPositionEvent(const PositionEvent& event) {

@@ -35,10 +35,13 @@ public:
             try {
                 this->telemetry = std::make_unique<mavsdk::Telemetry>(systems.front());
                 telemetry->subscribe_position([this](mavsdk::Telemetry::Position position) {
+                    // Goreli irtifa da tasiniyor: "goto" komutu goreli irtifayi
+                    // AMSL'e cevirmek icin (AMSL - goreli) referansina ihtiyac duyar.
                     bus.publish(PositionEvent{
                         position.latitude_deg,
                         position.longitude_deg,
-                        position.absolute_altitude_m
+                        position.absolute_altitude_m,
+                        position.relative_altitude_m
                     });
                 });
                 telemetry->subscribe_battery([this](mavsdk::Telemetry::Battery battery) {

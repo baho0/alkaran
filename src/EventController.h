@@ -10,6 +10,7 @@
 #include "core/mission/MissionHandler.h"
 #include "core/eventbus/EventBus.h"
 #include "core/eventbus/Events.h"
+#include <atomic>
 
 class EventController {
 public:
@@ -35,8 +36,16 @@ public:
 private:
     // Slots
     void onPositionEvent(const PositionEvent& event);
+    void onGotoRequest(const GotoRequestEvent& event);
     //
     void init(EventBus& bus);
     EventBus& bus;
     mavsdk::Mavsdk& mavsdk;
+
+    // Son bilinen konum. "goto" komutu goreli irtifayi AMSL'e cevirmek icin
+    // (AMSL - goreli) referansina ihtiyac duyar. Telemetri MAVSDK
+    // thread'lerinden, goto ise GCS thread'inden geldigi icin atomic.
+    std::atomic<bool> havePosition{false};
+    std::atomic<double> lastAbsoluteAltitude{0.0};
+    std::atomic<double> lastRelativeAltitude{0.0};
 };

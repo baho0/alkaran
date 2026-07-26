@@ -135,6 +135,51 @@ class GCSCommandHandler {
                 std::cout << "GCSCommandHandler: Processing set home command\n";
                 bus.publish(SetHomeRequestEvent{});
             }},
+            {"goto", [this](const nlohmann::json& cmd){
+                double lat = 0.0, lon = 0.0, alt = 0.0;
+                if (!readNumber(cmd, "lat", lat) || !readNumber(cmd, "lon", lon)) {
+                    std::cerr << "GCSCommandHandler: Goto command missing or invalid 'lat'/'lon'.\n";
+                    return;
+                }
+                if (!readNumber(cmd, "alt", alt)) {
+                    std::cerr << "GCSCommandHandler: Goto command missing or invalid 'alt'.\n";
+                    return;
+                }
+                if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+                    std::cerr << "GCSCommandHandler: Goto command has out-of-range coordinates (lat="
+                              << lat << ", lon=" << lon << "), ignoring.\n";
+                    return;
+                }
+
+                GotoRequestEvent request;
+                request.latitude = lat;
+                request.longitude = lon;
+                request.altitude = alt;
+
+                // Irtifa varsayilan olarak GORELI yorumlanir - gorev formatiyla
+                // ayni. Mutlak (AMSL) irtifa gondermek icin alt_type acikca
+                // "absolute" yapilmali; yanlis yorum araci yere surer.
+                std::string alt_type;
+                if (readString(cmd, "alt_type", alt_type)) {
+                    if (alt_type == "absolute" || alt_type == "amsl") {
+                        request.altitude_is_relative = false;
+                    } else if (alt_type != "relative") {
+                        std::cerr << "GCSCommandHandler: Unknown alt_type '" << alt_type
+                                  << "', using 'relative'.\n";
+                    }
+                }
+
+                double yaw = 0.0;
+                if (readNumber(cmd, "yaw", yaw)) {
+                    request.yaw_deg = static_cast<float>(yaw);
+                    request.has_yaw = true;
+                }
+
+                std::cout << "GCSCommandHandler: Processing goto command to " << lat << ", " << lon
+                          << " at " << alt << " m ("
+                          << (request.altitude_is_relative ? "relative" : "AMSL") << ")\n";
+                bus.publish(request);
+            }},
             {"take_photo", [this](const nlohmann::json& cmd){
                 // Gorev disinda, yerde kamera testi icin manuel tetikleme.
                 std::string mission_id;

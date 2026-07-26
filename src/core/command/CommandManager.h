@@ -7,6 +7,7 @@
 #include "commands/DisarmCommand.h"
 #include "commands/RtlCommand.h"
 #include "commands/FixedWingTakeoffCommand.h"
+#include "commands/GotoCommand.h"
 #include "../config/ConfigManager.h"
 
 class CommandManager {

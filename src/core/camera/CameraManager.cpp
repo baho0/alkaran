@@ -6,11 +6,13 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -29,6 +31,31 @@ std::vector<std::string> splitArgs(const std::string& text) {
         args.push_back(token);
     }
     return args;
+}
+
+std::string describeExit(int status) {
+    if (WIFEXITED(status)) {
+        const int code = WEXITSTATUS(status);
+        if (code == 127) {
+            return "exit code 127 - execvp failed, binary not found or not executable";
+        }
+        return "exit code " + std::to_string(code);
+    }
+    if (WIFSIGNALED(status)) {
+        return std::string("killed by signal ") + ::strsignal(WTERMSIG(status));
+    }
+    return "unknown wait status";
+}
+
+std::string joinArgs(const std::vector<std::string>& args) {
+    std::string line;
+    for (const auto& arg : args) {
+        if (!line.empty()) {
+            line += ' ';
+        }
+        line += arg;
+    }
+    return line;
 }
 
 bool commandExists(const std::string& name) {
@@ -93,6 +120,17 @@ void CameraManager::start() {
                      "Camera disabled.\n";
         _config.enabled = false;
         return;
+    }
+
+    // Kamera surecinin kendi ciktisi buraya yazilir. Surec cokerse libcamera'nin
+    // gercek hata mesaji yalnizca burada gorunur - /dev/null'a atilirsa geriye
+    // "oldu" bilgisinden baska bir sey kalmaz.
+    _log_path = (fs::path(_config.output_dir) / "camera.log").string();
+    std::ofstream truncate(_log_path, std::ios::trunc);
+    if (!truncate) {
+        std::cerr << "CameraManager: Could not open camera log '" << _log_path
+                  << "'; camera output will be discarded.\n";
+        _log_path.clear();
     }
 
     if (!exifSupportAvailable()) {
@@ -229,9 +267,43 @@ std::vector<std::string> CameraManager::buildCameraArgs() const {
     return args;
 }
 
-bool CameraManager::spawnCamera() {
-    const std::vector<std::string> args = buildCameraArgs();
+// Kamera surecinin bittigi noktadan sonrasini okur; hata mesaji log'un
+// sonundadir, bastan degil.
+std::string CameraManager::readLogTail(off_t from, size_t maxBytes) const {
+    if (_log_path.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    const auto size = static_cast<off_t>(fs::file_size(_log_path, ec));
+    if (ec || size <= from) {
+        return {};
+    }
 
+    off_t start = from;
+    if (size - start > static_cast<off_t>(maxBytes)) {
+        start = size - static_cast<off_t>(maxBytes);
+    }
+
+    std::ifstream file(_log_path, std::ios::binary);
+    if (!file) {
+        return {};
+    }
+    file.seekg(start);
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return text;
+}
+
+off_t CameraManager::logSize() const {
+    if (_log_path.empty()) {
+        return 0;
+    }
+    std::error_code ec;
+    const auto size = static_cast<off_t>(fs::file_size(_log_path, ec));
+    return ec ? 0 : size;
+}
+
+// Cocuk surec: cikti kamera loguna gider, miras alinan fd'ler kapatilir.
+pid_t CameraManager::forkChild(const std::vector<std::string>& args) const {
     std::vector<char*> argv;
     argv.reserve(args.size() + 1);
     for (const auto& arg : args) {
@@ -239,40 +311,92 @@ bool CameraManager::spawnCamera() {
     }
     argv.push_back(nullptr);
 
+    const char* log_path = _log_path.empty() ? "/dev/null" : _log_path.c_str();
+
     const pid_t pid = ::fork();
     if (pid < 0) {
         std::cerr << "CameraManager: fork failed: " << std::strerror(errno) << "\n";
+        return -1;
+    }
+    if (pid > 0) {
+        return pid;
+    }
+
+    // --- cocuk surec ---
+    // Kendi surec grubuna al: kapatirken tum grubu durdurabilelim.
+    ::setpgid(0, 0);
+
+    // Uygulama cokerse (SIGKILL dahil) kamera de olsun. Aksi halde
+    // "--timeout 0" ile calisan surec sonsuza dek yasar, kamerayi tutar ve
+    // BIR SONRAKI calistirma "cannot acquire camera" ile aninda oler.
+    ::prctl(PR_SET_PDEATHSIG, SIGUSR2);
+
+    // Kamera ciktisi uygulama loglarini bogmasin ama kaybolmasin da: hata
+    // ayiklanabilir tek yer burasi.
+    int log_fd = ::open(log_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (log_fd < 0) {
+        log_fd = ::open("/dev/null", O_WRONLY);
+    }
+    if (log_fd >= 0) {
+        ::dup2(log_fd, STDOUT_FILENO);
+        ::dup2(log_fd, STDERR_FILENO);
+    }
+
+    // Miras alinan dosya tanimlayicilarini kapat (log fd'si dahil; 1 ve 2
+    // zaten kopyalandi). Aksi halde GCS dinleme soketi kamera surecine sizar;
+    // kamera bizden uzun yasarsa port bagli kalir ve yeniden baslatma bind
+    // hatasi alir.
+    const long max_fd = ::sysconf(_SC_OPEN_MAX);
+    for (int fd = 3; fd < static_cast<int>(max_fd > 0 ? max_fd : 1024); ++fd) {
+        ::close(fd);
+    }
+
+    ::execvp(argv[0], argv.data());
+    ::_exit(127); // execvp yalnizca hata durumunda doner
+}
+
+// Kamera acilmiyorsa sebebini bir kez de olsa net soyle: hangi kameralari
+// goruyoruz, log ne diyor.
+void CameraManager::logDiagnostics() {
+    const off_t before = logSize();
+    const pid_t pid = forkChild({_binary, "--list-cameras"});
+    if (pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < 50; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (::waitpid(pid, nullptr, WNOHANG) == pid) {
+            break;
+        }
+    }
+    ::kill(pid, SIGKILL);
+    ::waitpid(pid, nullptr, WNOHANG);
+
+    const std::string cameras = readLogTail(before, 2048);
+    std::cerr << "CameraManager: --- " << _binary << " --list-cameras ---\n"
+              << (cameras.empty() ? "(no output)\n" : cameras)
+              << "CameraManager: ---------------------------------------\n"
+                 "CameraManager: If cameras ARE listed above, the camera is fine and something "
+                 "else blocks this process: another rpicam/libcamera process holding the sensor "
+                 "(pgrep -a 'rpicam|libcamera'), or missing permissions - the user running "
+                 "Alkaran must be in the 'video' group (id -nG) to open /dev/dma_heap and "
+                 "/dev/media*.\n";
+}
+
+bool CameraManager::spawnCamera() {
+    const std::vector<std::string> args = buildCameraArgs();
+    const off_t log_before = logSize();
+
+    if (!_log_path.empty()) {
+        std::ofstream log(_log_path, std::ios::app);
+        log << "\n=== alkaran: starting camera: " << joinArgs(args) << " ===\n";
+    }
+
+    const pid_t pid = forkChild(args);
+    if (pid <= 0) {
         return false;
     }
 
-    if (pid == 0) {
-        // --- cocuk surec ---
-        // Kendi surec grubuna al: kapatirken tum grubu durdurabilelim.
-        ::setpgid(0, 0);
-
-        // Miras alinan dosya tanimlayicilarini kapat. Aksi halde GCS dinleme
-        // soketi kamera surecine sizar; kamera bizden uzun yasarsa port bagli
-        // kalir ve yeniden baslatma bind hatasi alir.
-        const long max_fd = ::sysconf(_SC_OPEN_MAX);
-        for (int fd = 3; fd < static_cast<int>(max_fd > 0 ? max_fd : 1024); ++fd) {
-            ::close(fd);
-        }
-
-        // Kamera ciktisi kendi logunda kalsin, uygulama loglarini bogmasin.
-        const int devnull = ::open("/dev/null", O_WRONLY);
-        if (devnull >= 0) {
-            ::dup2(devnull, STDOUT_FILENO);
-            ::dup2(devnull, STDERR_FILENO);
-            if (devnull > STDERR_FILENO) {
-                ::close(devnull);
-            }
-        }
-
-        ::execvp(argv[0], argv.data());
-        ::_exit(127); // execvp yalnizca hata durumunda doner
-    }
-
-    // --- ebeveyn ---
     _camera_pid = pid;
     _camera_ready = false;
 
@@ -285,8 +409,21 @@ bool CameraManager::spawnCamera() {
     while (std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         if (!cameraAlive()) {
-            std::cerr << "CameraManager: Camera process exited during startup. Check that the "
-                         "camera is connected and enabled (try: " << _binary << " --list-cameras).\n";
+            std::cerr << "CameraManager: Camera process exited during startup ("
+                      << describeExit(_last_status) << ").\n"
+                      << "CameraManager: Command was: " << joinArgs(args) << "\n";
+            const std::string tail = readLogTail(log_before, 4096);
+            if (tail.empty()) {
+                std::cerr << "CameraManager: Camera produced no output (log: "
+                          << (_log_path.empty() ? "disabled" : _log_path) << ").\n";
+            } else {
+                std::cerr << "CameraManager: --- camera output (" << _log_path << ") ---\n"
+                          << tail << "CameraManager: --------------------------------\n";
+            }
+            if (!_diagnostics_logged) {
+                _diagnostics_logged = true;
+                logDiagnostics();
+            }
             return false;
         }
     }
@@ -308,6 +445,7 @@ bool CameraManager::cameraAlive() {
         return true; // hala calisiyor
     }
     if (result == pid) {
+        _last_status = status;
         _camera_pid = -1; // temizlendi
         _camera_ready = false;
         return false;
@@ -357,6 +495,8 @@ bool CameraManager::ensureCameraRunning() {
 
     if (_spawn_failures > 0) {
         const int backoff_s = std::min(30, 1 << std::min(_spawn_failures, 5));
+        std::cerr << "CameraManager: Retrying camera start in " << backoff_s << "s (attempt "
+                  << (_spawn_failures + 1) << ").\n";
         for (int i = 0; i < backoff_s * 10 && _running; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }

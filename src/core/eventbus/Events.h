@@ -7,9 +7,10 @@
 #include <mavsdk/mavsdk.hpp>
 
 struct PositionEvent {
-    double latitude;
-    double longitude;
-    double altitude;
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double altitude = 0.0;          // AMSL (deniz seviyesinden)
+    double relative_altitude = 0.0; // kalkis noktasina gore
 };
 
 struct TakeoffRequestEvent {
@@ -121,6 +122,27 @@ struct Px4StatusEvent {
 };
 
 struct SetHomeRequestEvent {
+};
+
+// GCS'ten gelen "belirtilen noktaya git" istegi.
+// DIKKAT: MAVSDK goto_location AMSL (mutlak) irtifa ister. GCS genelde goreli
+// irtifa gonderdigi icin cevrim EventController'da yapilir; bu olay ham istegi
+// tasir.
+struct GotoRequestEvent {
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double altitude = 0.0;
+    bool altitude_is_relative = true; // varsayilan: kalkis noktasina gore
+    float yaw_deg = 0.0f;
+    bool has_yaw = false;             // false -> yaw degistirilmez (NaN)
+};
+
+struct GotoResultEvent {
+    bool success = false;
+    std::string message;
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double absolute_altitude = 0.0; // araca gercekten gonderilen AMSL irtifa
 };
 
 // Waypoint'e ulasildiginda (veya GCS'ten manuel olarak) fotograf istegi.
