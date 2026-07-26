@@ -7,44 +7,75 @@
 #include "../eventbus/EventBus.h"
 #include "../eventbus/Events.h"
 #include <mavsdk/mavsdk.hpp>
+#include <mavsdk/plugins/action/action.hpp>
 #include <mavsdk/plugins/mission/mission.hpp>
 #include <mavsdk/plugins/mission_raw/mission_raw.hpp>
 #include <memory>
+#include <iostream>
+#include <mutex>
+#include <vector>
+#include <atomic>
+#include <exception>
 
 class MissionHandler {
 public:
-    MissionHandler(mavsdk::Mavsdk& mavsdk, EventBus& bus) : mavsdk(mavsdk), bus(bus) {}
+    // Init listesi uye bildirim sirasiyla ayni olmali (-Wreorder).
+    MissionHandler(mavsdk::Mavsdk& mavsdk, EventBus& bus) : bus(bus), mavsdk(mavsdk) {}
     ~MissionHandler() = default;
-    MavMission& getMission(const std::string& missionId) {
-        return missions[missionId];
+
+    // missions haritasi GCS thread'inden (addMission) ve MAVSDK ilerleme
+    // geri cagrisindan (onMissionProgress) erisildigi icin mutex ile korunur;
+    // rehash sirasinda okuma yapmak cokmeye yol acar.
+    bool hasMission(const std::string& missionId) {
+        std::lock_guard<std::mutex> lock(missionsMutex);
+        return missions.find(missionId) != missions.end();
     }
     void deleteMission(const std::string& missionId) {
+        std::lock_guard<std::mutex> lock(missionsMutex);
         missions.erase(missionId);
     }
     void addMission(const std::string& missionId, const MavMission& mission) {
+        std::lock_guard<std::mutex> lock(missionsMutex);
         missions[missionId] = mission;
     }
 
     void startMission(const std::string& missionId) {
-        if (missions.find(missionId) == missions.end()) {
+        std::vector<Waypoint> items;
+        if (!copyMissionItems(missionId, items)) {
             std::cerr << "MissionHandler: Mission '" << missionId << "' not found!\n";
             return;
         }
-        
+
+        // systems().at(0) bagli arac yokken std::out_of_range atardi.
+        auto systems = mavsdk.systems();
+        if (systems.empty() || systems.front() == nullptr) {
+            std::cerr << "MissionHandler: No system connected, cannot start mission '"
+                      << missionId << "'!\n";
+            return;
+        }
+
         std::cout << "MissionHandler: Starting mission '" << missionId << "'\n";
 
         // Fotograf cekme aksiyonlarini dogru goreve eslemek icin calismakta olan
-        // gorevi takip et ve ilerleme takibini sifirla.
-        currentRunningMissionId = missionId;
+        // gorevi takip et ve ilerleme takibini sifirla. currentRunningMissionId
+        // MAVSDK ilerleme thread'inden de okundugu icin kilit altinda yazilir.
+        {
+            std::lock_guard<std::mutex> lock(missionsMutex);
+            currentRunningMissionId = missionId;
+        }
         lastProgressIndex = -1;
 
-        mavsdk::Action action{mavsdk.systems().at(0)};
-        action.arm();
-        
+        mavsdk::Action action{systems.front()};
+        auto arm_result = action.arm();
+        if (arm_result != mavsdk::Action::Result::Success) {
+            std::cerr << "MissionHandler: Arming failed (" << arm_result
+                      << "), not starting mission '" << missionId << "'.\n";
+            return;
+        }
+
         // Check if this is a raw mission
-        bool isRawMission = !missions[missionId].getMissionItems().empty() && 
-                           missions[missionId].getMissionItems()[0].type == MissionType::MAV_RAW_MISSION;
-        
+        bool isRawMission = !items.empty() && items[0].type == MissionType::MAV_RAW_MISSION;
+
         if (isRawMission) {
             if (!missionRaw) {
                 std::cerr << "MissionHandler: MissionRaw plugin not initialized!\n";
@@ -73,26 +104,24 @@ public:
     }
 
     void uploadMission(const std::string& missionId) {
-        if (missions.find(missionId) == missions.end()) {
+        std::vector<Waypoint> items;
+        if (!copyMissionItems(missionId, items)) {
             std::cerr << "MissionHandler: Mission '" << missionId << "' not found!\n";
             return;
         }
 
-        for(auto mission : missions){
-            std::cout << "MissionHandler: Mission '" << mission.first << "' has " << mission.second.getMissionItems().size() << " waypoints.\n";
-        }
-        
+        logMissionSummary();
+
         // Check if this is a raw mission
-        bool isRawMission = !missions[missionId].getMissionItems().empty() && 
-                           missions[missionId].getMissionItems()[0].type == MissionType::MAV_RAW_MISSION;
-        
+        bool isRawMission = !items.empty() && items[0].type == MissionType::MAV_RAW_MISSION;
+
         if (isRawMission) {
             if (!missionRaw) {
                 std::cerr << "MissionHandler: MissionRaw plugin not initialized!\n";
                 return;
             }
             std::cout << "MissionHandler: Uploading raw mission '" << missionId << "'\n";
-            auto rawItems = convertToRawMissionItems(missions[missionId]);
+            auto rawItems = convertToRawMissionItems(items);
             auto result = missionRaw->upload_mission(rawItems);
             if (result == mavsdk::MissionRaw::Result::Success) {
                 std::cout << "MissionHandler: Raw mission uploaded successfully (" << rawItems.size() << " items)!\n";
@@ -105,7 +134,7 @@ public:
                 return;
             }
             std::cout << "MissionHandler: Uploading standard mission '" << missionId << "'\n";
-            currentMissionPlan = convertToMissionPlan(missions[missionId]);
+            currentMissionPlan = convertToMissionPlan(items);
             auto result = mission->upload_mission(currentMissionPlan);
             if (result == mavsdk::Mission::Result::Success) {
                 std::cout << "MissionHandler: Mission uploaded successfully!\n";
@@ -115,35 +144,69 @@ public:
         }
     }
     void initializeMissionPlugin() {
-        if (!mavsdk.systems().empty()) {
-            mission = std::make_unique<mavsdk::Mission>(mavsdk.systems().at(0));
-            missionRaw = std::make_unique<mavsdk::MissionRaw>(mavsdk.systems().at(0));
+        // systems() her cagrida kopya dondurur; bir kez alip kullaniyoruz.
+        auto systems = mavsdk.systems();
+        if (systems.empty() || systems.front() == nullptr) {
+            std::cerr << "MissionHandler: No system available, mission plugins not initialized.\n";
+            return;
+        }
+
+        try {
+            mission = std::make_unique<mavsdk::Mission>(systems.front());
+            missionRaw = std::make_unique<mavsdk::MissionRaw>(systems.front());
 
             // Waypoint'lere ulasildikca kamera (fotograf cekme) aksiyonunu
             // tetikleyebilmek icin gorev ilerlemesini dinle.
             mission->subscribe_mission_progress([this](mavsdk::Mission::MissionProgress progress) {
                 this->onMissionProgress(progress);
             });
+        } catch (const std::exception& e) {
+            std::cerr << "MissionHandler: Failed to initialize mission plugins: " << e.what() << "\n";
+            mission.reset();
+            missionRaw.reset();
         }
     }
 
 
 private:
+    std::mutex missionsMutex;
     std::unordered_map<std::string, MavMission> missions;
     EventBus& bus;
-    mavsdk::Mission::MissionPlan convertToMissionPlan(MavMission& mission) {
+
+    // Waypoint'leri kilit altinda kopyalar: cagiran taraf haritadaki referansla
+    // degil kendi kopyasiyla calisir, boylece eszamanli addMission bir rehash
+    // yapip referansi gecersiz kilamaz.
+    bool copyMissionItems(const std::string& missionId, std::vector<Waypoint>& out) {
+        std::lock_guard<std::mutex> lock(missionsMutex);
+        auto it = missions.find(missionId);
+        if (it == missions.end()) {
+            return false;
+        }
+        out = it->second.getMissionItems();
+        return true;
+    }
+
+    void logMissionSummary() {
+        std::lock_guard<std::mutex> lock(missionsMutex);
+        for (auto& entry : missions) {
+            std::cout << "MissionHandler: Mission '" << entry.first << "' has "
+                      << entry.second.getMissionItems().size() << " waypoints.\n";
+        }
+    }
+
+    static mavsdk::Mission::MissionPlan convertToMissionPlan(const std::vector<Waypoint>& waypoints) {
         mavsdk::Mission::MissionPlan plan;
-        for (auto waypoint : mission.getMissionItems()) {
+        for (const auto& waypoint : waypoints) {
             if (waypoint.type == MissionType::MAV_MISSION) {
                 plan.mission_items.push_back(waypoint.missionItem);
             }
         }
         return plan;
     }
-    
-    std::vector<mavsdk::MissionRaw::MissionItem> convertToRawMissionItems(MavMission& mission) {
+
+    static std::vector<mavsdk::MissionRaw::MissionItem> convertToRawMissionItems(const std::vector<Waypoint>& waypoints) {
         std::vector<mavsdk::MissionRaw::MissionItem> items;
-        for (auto waypoint : mission.getMissionItems()) {
+        for (const auto& waypoint : waypoints) {
             if (waypoint.type == MissionType::MAV_RAW_MISSION) {
                 items.push_back(waypoint.rawMissionItem);
             }
@@ -151,8 +214,9 @@ private:
         return items;
     }
 
-    // Gorev ilerlemesi her degistiginde cagrilir. Ulasilan waypoint'in kamera
-    // aksiyonu TakePhoto ise (mock) fotograf cekme fonksiyonunu tetikler.
+    // Gorev ilerlemesi her degistiginde cagrilir (MAVSDK thread'i). Ulasilan
+    // waypoint'in kamera aksiyonu TakePhoto ise (mock) fotograf cekme
+    // fonksiyonunu tetikler.
     void onMissionProgress(const mavsdk::Mission::MissionProgress& progress) {
         // Ayni waypoint icin tekrar tetiklenmeyi onle.
         if (progress.current < 0 || progress.current == lastProgressIndex) {
@@ -160,17 +224,20 @@ private:
         }
         lastProgressIndex = progress.current;
 
-        auto it = missions.find(currentRunningMissionId);
-        if (it == missions.end()) {
-            return;
+        Waypoint wp;
+        {
+            std::lock_guard<std::mutex> lock(missionsMutex);
+            auto it = missions.find(currentRunningMissionId);
+            if (it == missions.end()) {
+                return;
+            }
+            const auto& items = it->second.getMissionItems();
+            if (progress.current >= static_cast<int>(items.size())) {
+                return;
+            }
+            wp = items[progress.current];
         }
 
-        const auto& items = it->second.getMissionItems();
-        if (progress.current >= static_cast<int>(items.size())) {
-            return;
-        }
-
-        const Waypoint& wp = items[progress.current];
         if (wp.type == MissionType::MAV_MISSION &&
             wp.missionItem.camera_action == mavsdk::Mission::MissionItem::CameraAction::TakePhoto) {
             capturePhoto(progress.current);
@@ -191,6 +258,6 @@ private:
 
     // Fotograf cekme aksiyonu takibi: calismakta olan gorev ve son islenen
     // ilerleme indeksi (ayni waypoint icin mukerrer tetiklemeyi onlemek icin).
-    std::string currentRunningMissionId;
-    int lastProgressIndex = -1;
+    std::string currentRunningMissionId; // missionsMutex ile korunur
+    std::atomic<int> lastProgressIndex{-1};
 };

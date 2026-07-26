@@ -3,9 +3,12 @@
 #include "../../../third_party/json.hpp"
 #include "../../eventbus/EventBus.h"
 #include "../../eventbus/Events.h"
+#include <mutex>
+#include <string>
+#include <iostream>
 
 struct TelemetryData
-{   
+{
     double latitude = 0.0;
     double longitude = 0.0;
     double altitude = 0.0;
@@ -24,71 +27,90 @@ struct HealthData
     bool is_gyrometer_calibration_ok = false;
     bool is_accelerometer_calibration_ok = false;
     bool is_magnetometer_calibration_ok = false;
-    bool is_level_calibration_ok = false;
     bool is_local_position_ok = false;
     bool is_global_position_ok = false;
     bool is_home_position_ok = false;
+    bool is_armable = false;
 };
 
+// Telemetri geri cagrilari (MAVSDK thread'leri) ile GCS gonderim thread'i ayni
+// veriye erisir. Tum okuma/yazma tek bir mutex arkasinda yapilir; aksi halde
+// nlohmann::json uzerinde eszamanli yazma/dump veri yarisi ve cokme uretir.
 class GCSMessageHandler {
 public:
     GCSMessageHandler(EventBus& bus): bus(bus) {
-        messageJson["telemetry"] = {
-            {"lat", telemetryData->latitude},
-            {"lon", telemetryData->longitude},
-            {"alt", telemetryData->altitude},
-            {"battery", telemetryData->battery},
-            {"speed", telemetryData->speed},
-            {"status", telemetryData->status},
-            {"yaw", telemetryData->yaw},
-            {"pitch", telemetryData->pitch},
-            {"roll", telemetryData->roll}
-        };
+        std::lock_guard<std::mutex> lock(mutex_);
+        rebuildMessageLocked();
     }
     ~GCSMessageHandler() = default;
 
-    TelemetryData* getTelemetryData() {
+    // Telemetriyi kilit altinda gunceller: updater(TelemetryData&) seklinde.
+    template <typename Updater>
+    void updateTelemetry(Updater updater) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        updater(telemetryData);
+        rebuildMessageLocked();
+    }
+
+    // Health verisini kilit altinda gunceller: updater(HealthData&) seklinde.
+    template <typename Updater>
+    void updateHealth(Updater updater) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        updater(healthData);
+        rebuildMessageLocked();
+    }
+
+    // Gonderime hazir JSON'un anlik kopyasi. Kilit altinda dump edilir, boylece
+    // cagiran taraf paylasilan json'a hic dokunmaz.
+    std::string getMessageString() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try {
+            return messageJson.dump();
+        } catch (const std::exception& e) {
+            std::cerr << "GCSMessageHandler: Failed to serialize telemetry message: "
+                      << e.what() << "\n";
+            return "{}";
+        }
+    }
+
+    TelemetryData getTelemetrySnapshot() const {
+        std::lock_guard<std::mutex> lock(mutex_);
         return telemetryData;
     }
 
-    HealthData* getHealthData() {
-        return &healthData;
+    HealthData getHealthSnapshot() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return healthData;
     }
 
-    void updateMessage() {
+private:
+    void rebuildMessageLocked() {
         // Telemetry
-        messageJson["telemetry"]["lat"] = telemetryData->latitude;
-        messageJson["telemetry"]["lon"] = telemetryData->longitude;
-        messageJson["telemetry"]["alt"] = telemetryData->altitude;
-        messageJson["telemetry"]["battery"] = telemetryData->battery;
-        messageJson["telemetry"]["speed"] = telemetryData->speed;
-        messageJson["telemetry"]["status"] = telemetryData->status;
-        messageJson["telemetry"]["yaw"] = telemetryData->yaw;
-        messageJson["telemetry"]["pitch"] = telemetryData->pitch;
-        messageJson["telemetry"]["roll"] = telemetryData->roll;
-        messageJson["telemetry"]["flight_mode"] = telemetryData->flight_mode;
-        messageJson["telemetry"]["num_satellites"] = telemetryData->num_satellites;
+        messageJson["telemetry"]["lat"] = telemetryData.latitude;
+        messageJson["telemetry"]["lon"] = telemetryData.longitude;
+        messageJson["telemetry"]["alt"] = telemetryData.altitude;
+        messageJson["telemetry"]["battery"] = telemetryData.battery;
+        messageJson["telemetry"]["speed"] = telemetryData.speed;
+        messageJson["telemetry"]["status"] = telemetryData.status;
+        messageJson["telemetry"]["yaw"] = telemetryData.yaw;
+        messageJson["telemetry"]["pitch"] = telemetryData.pitch;
+        messageJson["telemetry"]["roll"] = telemetryData.roll;
+        messageJson["telemetry"]["flight_mode"] = telemetryData.flight_mode;
+        messageJson["telemetry"]["num_satellites"] = telemetryData.num_satellites;
 
         // Health
         messageJson["health"]["is_gyrometer_calibration_ok"] = healthData.is_gyrometer_calibration_ok;
         messageJson["health"]["is_accelerometer_calibration_ok"] = healthData.is_accelerometer_calibration_ok;
         messageJson["health"]["is_magnetometer_calibration_ok"] = healthData.is_magnetometer_calibration_ok;
-        messageJson["health"]["is_level_calibration_ok"] = healthData.is_level_calibration_ok;
         messageJson["health"]["is_local_position_ok"] = healthData.is_local_position_ok;
         messageJson["health"]["is_global_position_ok"] = healthData.is_global_position_ok;
         messageJson["health"]["is_home_position_ok"] = healthData.is_home_position_ok;
+        messageJson["health"]["is_armable"] = healthData.is_armable;
     }
 
-    nlohmann::json& getMessageJson() {
-        return messageJson;
-    }
-
-private:
+    mutable std::mutex mutex_;
     nlohmann::json messageJson;
-    TelemetryData* telemetryData = new TelemetryData{};
+    TelemetryData telemetryData;
     HealthData healthData;
     EventBus& bus;
-    
 };
-
-

@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <functional>
 #include <iostream>
+#include <string>
 
 class GCSCommandHandler {
     public:
@@ -13,60 +14,124 @@ class GCSCommandHandler {
         ~GCSCommandHandler() = default;
 
         void handleCommand(const nlohmann::json& commandJson) {
-            if(!commandJson.contains("type")) {
+            if (!commandJson.is_object()) {
+                std::cerr << "GCSCommandHandler: Command is not a JSON object, ignoring.\n";
+                return;
+            }
+            if (!commandJson.contains("type")) {
                 std::cerr << "GCSCommandHandler: Command JSON does not contain 'type' field.\n";
                 return;
             }
-            std::cout << "GCSCommandHandler: Handling command: " << commandJson["type"] << "\n";
-            commands[commandJson["type"]](commandJson);
+            if (!commandJson["type"].is_string()) {
+                std::cerr << "GCSCommandHandler: Command 'type' must be a string, got: "
+                          << commandJson["type"].dump() << "\n";
+                return;
+            }
+
+            const std::string type = commandJson["type"].get<std::string>();
+            std::cout << "GCSCommandHandler: Handling command: " << type << "\n";
+
+            // find() kullaniyoruz: operator[] bilinmeyen anahtar icin bos bir
+            // std::function olusturur ve cagirinca std::bad_function_call atar.
+            auto it = commands.find(type);
+            if (it == commands.end()) {
+                std::cerr << "GCSCommandHandler: Unknown command type '" << type
+                          << "', ignoring. Supported: " << supportedCommands() << "\n";
+                return;
+            }
+            if (!it->second) {
+                std::cerr << "GCSCommandHandler: Command '" << type
+                          << "' has no handler bound, ignoring.\n";
+                return;
+            }
+
+            try {
+                it->second(commandJson);
+            } catch (const nlohmann::json::exception& e) {
+                std::cerr << "GCSCommandHandler: JSON error while handling '" << type
+                          << "': " << e.what() << "\n";
+            } catch (const std::exception& e) {
+                std::cerr << "GCSCommandHandler: Error while handling '" << type
+                          << "': " << e.what() << "\n";
+            }
         }
     private:
         EventBus& bus;
+
+        std::string supportedCommands() const {
+            std::string list;
+            for (const auto& entry : commands) {
+                if (!list.empty()) {
+                    list += ", ";
+                }
+                list += entry.first;
+            }
+            return list;
+        }
+
+        // Sayisal alanlari tip kontrolu ile okur; string/null/eksik alanlarda
+        // json::type_error atmak yerine false doner.
+        static bool readNumber(const nlohmann::json& cmd, const char* key, double& out) {
+            if (!cmd.contains(key) || !cmd[key].is_number()) {
+                return false;
+            }
+            out = cmd[key].get<double>();
+            return true;
+        }
+
+        static bool readString(const nlohmann::json& cmd, const char* key, std::string& out) {
+            if (!cmd.contains(key) || !cmd[key].is_string()) {
+                return false;
+            }
+            out = cmd[key].get<std::string>();
+            return true;
+        }
+
         std::unordered_map<std::string, std::function<void(const nlohmann::json&)>> commands{
-            {"takeoff", [this](const nlohmann::json& cmd){ 
-                if(cmd.contains("altitude")){
-                    double altitude = cmd["altitude"];
+            {"takeoff", [this](const nlohmann::json& cmd){
+                double altitude = 0.0;
+                if (readNumber(cmd, "altitude", altitude)) {
                     std::cout << "GCSCommandHandler: Processing takeoff command with altitude " << altitude << "\n";
                     bus.publish(TakeoffRequestEvent{altitude});
                 } else {
-                    std::cerr << "GCSCommandHandler: Takeoff command missing 'altitude' field.\n";
+                    std::cerr << "GCSCommandHandler: Takeoff command missing or invalid 'altitude' field (must be a number).\n";
                 }
             }},
-            {"arm", [this](const nlohmann::json& cmd){ 
+            {"arm", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing arm command\n";
                 bus.publish(ArmRequestEvent{});
             }},
-            {"disarm", [this](const nlohmann::json& cmd){ 
+            {"disarm", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing disarm command\n";
                 bus.publish(DisarmRequestEvent{});
             }},
-            {"land", [this](const nlohmann::json& cmd){ 
+            {"land", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing land command\n";
                 bus.publish(LandRequestEvent{});
             }},
-            {"mission_upload", [this](const nlohmann::json& cmd){ 
-                if(cmd.contains("mission_id")){
-                    std::string mission_id = cmd["mission_id"];
+            {"mission_upload", [this](const nlohmann::json& cmd){
+                std::string mission_id;
+                if (readString(cmd, "mission_id", mission_id)) {
                     std::cout << "GCSCommandHandler: Processing mission upload command for mission_id " << mission_id << "\n";
                     bus.publish(MissionUploadRequestEvent{mission_id});
                 } else {
-                    std::cerr << "GCSCommandHandler: Mission upload command missing 'mission_id' field.\n";
+                    std::cerr << "GCSCommandHandler: Mission upload command missing or invalid 'mission_id' field (must be a string).\n";
                 }
             }},
-            {"mission_start", [this](const nlohmann::json& cmd){ 
-                if(cmd.contains("mission_id")){
-                    std::string mission_id = cmd["mission_id"];
+            {"mission_start", [this](const nlohmann::json& cmd){
+                std::string mission_id;
+                if (readString(cmd, "mission_id", mission_id)) {
                     std::cout << "GCSCommandHandler: Processing mission start command for mission_id " << mission_id << "\n";
                     bus.publish(MissionStartRequestEvent{mission_id});
                 } else {
-                    std::cerr << "GCSCommandHandler: Mission start command missing 'mission_id' field.\n";
+                    std::cerr << "GCSCommandHandler: Mission start command missing or invalid 'mission_id' field (must be a string).\n";
                 }
             }},
-            {"rtl", [this](const nlohmann::json& cmd){ 
+            {"rtl", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing RTL command\n";
                 bus.publish(RtlRequestEvent{});
             }},
-            {"set_home", [this](const nlohmann::json& cmd){ 
+            {"set_home", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing set home command\n";
                 bus.publish(SetHomeRequestEvent{});
             }}

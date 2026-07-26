@@ -7,6 +7,8 @@
 #include <memory>
 #include <thread>
 #include <chrono>
+#include <atomic>
+#include <exception>
 #include "../eventbus/EventBus.h"
 #include "../eventbus/Events.h"
 
@@ -21,8 +23,17 @@ public:
     void startTelemetry() {
 
         while(listenTelemetry){
-            if(!isSubscribed && !mavsdk.systems().empty()){
-                this->telemetry = std::make_unique<mavsdk::Telemetry>(mavsdk.systems().at(0));
+            // systems() her cagrida yeni bir kopya dondurur; empty() ile at(0)
+            // arasinda liste degisirse at(0) std::out_of_range atardi.
+            auto systems = mavsdk.systems();
+            if(isSubscribed || systems.empty() || systems.front() == nullptr){
+                // Bosuna donup CPU yakmamak icin bekle (Pi uzerinde onemli).
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                continue;
+            }
+
+            try {
+                this->telemetry = std::make_unique<mavsdk::Telemetry>(systems.front());
                 telemetry->subscribe_position([this](mavsdk::Telemetry::Position position) {
                     bus.publish(PositionEvent{
                         position.latitude_deg,
@@ -71,14 +82,17 @@ public:
 
                 });
                 telemetry->subscribe_health([this](mavsdk::Telemetry::Health health) {
-                    bus.publish(HealthEvent{
-                        health.is_gyrometer_calibration_ok,
-                        health.is_accelerometer_calibration_ok,
-                        health.is_magnetometer_calibration_ok,
-                        health.is_local_position_ok,
-                        health.is_global_position_ok,
-                        health.is_home_position_ok
-                    });
+                    // Alan alan atama: sirali aggregate init'te bir alan kayarsa
+                    // yanlis health bilgisi GCS'e gider ve derleyici uyarmaz.
+                    HealthEvent ev;
+                    ev.is_gyrometer_calibration_ok = health.is_gyrometer_calibration_ok;
+                    ev.is_accelerometer_calibration_ok = health.is_accelerometer_calibration_ok;
+                    ev.is_magnetometer_calibration_ok = health.is_magnetometer_calibration_ok;
+                    ev.is_local_position_ok = health.is_local_position_ok;
+                    ev.is_global_position_ok = health.is_global_position_ok;
+                    ev.is_home_position_ok = health.is_home_position_ok;
+                    ev.is_armable = health.is_armable;
+                    bus.publish(ev);
                 });
                 telemetry->subscribe_attitude_euler([this](mavsdk::Telemetry::EulerAngle euler) {
                     bus.publish(AttitudeEvent{
@@ -120,6 +134,13 @@ public:
 
                 });
                 isSubscribed = true;
+                std::cout << "TelemetryManager: Telemetry subscriptions established.\n";
+            } catch (const std::exception& e) {
+                std::cerr << "TelemetryManager: Failed to set up telemetry: " << e.what()
+                          << ". Retrying in 1s.\n";
+                this->telemetry.reset();
+                isSubscribed = false;
+                std::this_thread::sleep_for(std::chrono::seconds(1));
             }
         }
     }
@@ -132,8 +153,9 @@ public:
         listenTelemetry = false;
     }
 private:
-    bool listenTelemetry = true;
-    bool isSubscribed = false;
+    // Baska bir thread'den stopTelemetry() cagrilabildigi icin atomic.
+    std::atomic<bool> listenTelemetry{true};
+    std::atomic<bool> isSubscribed{false};
     mavsdk::Mavsdk& mavsdk;
     std::unique_ptr<mavsdk::Telemetry> telemetry;
     EventBus& bus;

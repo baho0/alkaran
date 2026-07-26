@@ -6,6 +6,9 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <iostream>
+#include <atomic>
+#include <cstring>
+#include <cerrno>
 #include "../../eventbus/EventBus.h"
 #include "../../eventbus/Events.h"
 
@@ -26,6 +29,7 @@ public:
         if (_server_fd == -1) {
             _server_fd = socket(AF_INET, SOCK_STREAM, 0);
             if (_server_fd == -1) {
+                perror("GCSConnectionManager: socket failed");
                 return false;
             }
 
@@ -38,11 +42,19 @@ public:
             address.sin_addr.s_addr = INADDR_ANY;
             address.sin_port = htons(_port);
 
+            // bind/listen hatasinda soketi kapatip _server_fd'yi sifirlamak
+            // sart: aksi halde sonraki denemeler bu blogu atlar ve dinlemeyen
+            // bir soket uzerinde sonsuza dek "accept: Invalid argument" doner,
+            // port bosalsa bile asla toparlanmaz.
             if (bind(_server_fd, (struct sockaddr*)&address, sizeof(address)) < 0) {
+                perror("GCSConnectionManager: bind failed");
+                closeServerSocket();
                 return false;
             }
 
             if (listen(_server_fd, 1) < 0) {
+                perror("GCSConnectionManager: listen failed");
+                closeServerSocket();
                 return false;
             }
         }
@@ -101,6 +113,12 @@ public:
                 int valread = read(_client_fd, buffer, sizeof(buffer));
                 
                 if (valread > 0) {
+                    if (accumulated_data.size() + valread > kMaxAccumulatedBytes) {
+                        std::cerr << "GCSConnectionManager: Incoming data exceeded "
+                                  << kMaxAccumulatedBytes << " bytes, dropping buffer.\n";
+                        accumulated_data.clear();
+                        continue;
+                    }
                     accumulated_data.append(buffer, valread);
                 } else if (valread == 0) {
                     // Connection closed by client
@@ -129,9 +147,21 @@ public:
     }
 
 private:
+    void closeServerSocket() {
+        if (_server_fd != -1) {
+            close(_server_fd);
+            _server_fd = -1;
+        }
+    }
+
+    // Tek seferde biriktirilecek en fazla veri. Surekli veri basan bir istemci
+    // aksi halde bu dongude sinirsiz bellek tuketebilir.
+    static constexpr size_t kMaxAccumulatedBytes = 1 * 1024 * 1024;
+
     int _port = 1410;
     int _server_fd = -1;
     int _client_fd = -1;
-    bool _is_connected = false;
+    // Gonderim ve alim thread'leri tarafindan paylasilir.
+    std::atomic<bool> _is_connected{false};
     EventBus& bus;
 };

@@ -72,14 +72,16 @@ struct FlightModeEvent {
     std::string mode;
 };
 
+// Alanlar mavsdk::Telemetry::Health ile birebir ayni sirada olmali; MAVSDK'da
+// is_level_calibration_ok yok, yerine is_armable var.
 struct HealthEvent {
-    bool is_gyrometer_calibration_ok;
-    bool is_accelerometer_calibration_ok;
-    bool is_magnetometer_calibration_ok;
-    bool is_level_calibration_ok;
-    bool is_local_position_ok;
-    bool is_global_position_ok;
-    bool is_home_position_ok;
+    bool is_gyrometer_calibration_ok = false;
+    bool is_accelerometer_calibration_ok = false;
+    bool is_magnetometer_calibration_ok = false;
+    bool is_local_position_ok = false;
+    bool is_global_position_ok = false;
+    bool is_home_position_ok = false;
+    bool is_armable = false;
 };
 
 struct AttitudeEvent {

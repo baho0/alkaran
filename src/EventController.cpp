@@ -10,32 +10,40 @@ using nlohmann::json;
 void EventController::init(EventBus& bus) {
     bus.subscribe<PositionEvent>([this](const PositionEvent& event) {
         this->onPositionEvent(event);
-        this->gcsMessageHandler->getTelemetryData()->latitude = event.latitude;
-        this->gcsMessageHandler->getTelemetryData()->longitude = event.longitude;
-        this->gcsMessageHandler->getTelemetryData()->altitude = event.altitude;
-        this->gcsMessageHandler->updateMessage();
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
+            telemetry.latitude = event.latitude;
+            telemetry.longitude = event.longitude;
+            telemetry.altitude = event.altitude;
+        });
     });
 
     bus.subscribe<TakeoffRequestEvent>([this](const TakeoffRequestEvent& event) {
-        if (this->commandManager) {
-            std::cout << "EventController: Processing Takeoff Request Event to altitude " << event.altitude << "\n";
-            switch (this->configManager->vehicle_type)
-            {
-            case VehicleType::QUADCOPTER: {
-                TakeoffCommand takeoffCommand;
-                takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
-                break;
-            }
-            case VehicleType::FIXED_WING: {
-                FixedWingTakeoffCommand fixedWingTakeoffCommand;
-                fixedWingTakeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
-                break;
-            }
-            default:
-                TakeoffCommand takeoffCommand;
-                takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
-                break;
-            }
+        if (!this->commandManager) {
+            std::cerr << "EventController: Takeoff request ignored, command manager not ready.\n";
+            return;
+        }
+        std::cout << "EventController: Processing Takeoff Request Event to altitude " << event.altitude << "\n";
+
+        // configManager henuz baglanmadiysa varsayilan (cok rotorlu) davranisa dus.
+        const VehicleType vehicleType =
+            this->configManager ? this->configManager->vehicle_type : VehicleType::QUADCOPTER;
+
+        switch (vehicleType)
+        {
+        case VehicleType::FIXED_WING: {
+            FixedWingTakeoffCommand fixedWingTakeoffCommand;
+            fixedWingTakeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
+            break;
+        }
+        case VehicleType::QUADCOPTER:
+        default: {
+            TakeoffCommand takeoffCommand;
+            takeoffCommand.execute(this->mavsdk, static_cast<float>(event.altitude));
+            break;
+        }
         }
     });
 
@@ -49,7 +57,11 @@ void EventController::init(EventBus& bus) {
 
     bus.subscribe<DroneConnectedEvent>([this](const DroneConnectedEvent& event) {
         std::cout << "EventController: Drone connected with System ID: " << event.system_id << "\n";
-        missionHandler->initializeMissionPlugin();
+        if (this->missionHandler) {
+            this->missionHandler->initializeMissionPlugin();
+        } else {
+            std::cerr << "EventController: Mission handler not ready, plugins not initialized.\n";
+        }
     });
 
     bus.subscribe<GCSDataReceivedEvent>([this](const GCSDataReceivedEvent& event) {
@@ -113,44 +125,72 @@ void EventController::init(EventBus& bus) {
     });
 
     bus.subscribe<FlightModeEvent>([this](const FlightModeEvent& event) {
-        this->gcsMessageHandler->getTelemetryData()->flight_mode = event.mode;
-        this->gcsMessageHandler->updateMessage();
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
+            telemetry.flight_mode = event.mode;
+        });
     });
 
     bus.subscribe<BatteryEvent>([this](const BatteryEvent& event) {
-        this->gcsMessageHandler->getTelemetryData()->battery = event.remaining_percent;
-        this->gcsMessageHandler->updateMessage();
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
+            telemetry.battery = event.remaining_percent;
+        });
     });
 
     bus.subscribe<GpsInfoEvent>([this](const GpsInfoEvent& event) {
-        this->gcsMessageHandler->getTelemetryData()->num_satellites = event.num_satellites;
-        this->gcsMessageHandler->updateMessage();
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
+            telemetry.num_satellites = event.num_satellites;
+        });
     });
 
     bus.subscribe<RawGpsEvent>([this](const RawGpsEvent& event) {
-        this->gcsMessageHandler->getTelemetryData()->speed = event.velocity_m_s;
-        this->gcsMessageHandler->updateMessage();
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
+            telemetry.speed = event.velocity_m_s;
+        });
     });
 
     bus.subscribe<HealthEvent>([this](const HealthEvent& event){
-        this->gcsMessageHandler->getHealthData()->is_gyrometer_calibration_ok = event.is_gyrometer_calibration_ok;
-        this->gcsMessageHandler->getHealthData()->is_accelerometer_calibration_ok = event.is_accelerometer_calibration_ok;
-        this->gcsMessageHandler->getHealthData()->is_magnetometer_calibration_ok = event.is_magnetometer_calibration_ok;
-        this->gcsMessageHandler->getHealthData()->is_level_calibration_ok = event.is_level_calibration_ok;
-        this->gcsMessageHandler->getHealthData()->is_local_position_ok = event.is_local_position_ok;
-        this->gcsMessageHandler->getHealthData()->is_global_position_ok = event.is_global_position_ok;
-        this->gcsMessageHandler->getHealthData()->is_home_position_ok = event.is_home_position_ok;
-        this->gcsMessageHandler->updateMessage();
-    });    
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateHealth([&event](HealthData& health) {
+            health.is_gyrometer_calibration_ok = event.is_gyrometer_calibration_ok;
+            health.is_accelerometer_calibration_ok = event.is_accelerometer_calibration_ok;
+            health.is_magnetometer_calibration_ok = event.is_magnetometer_calibration_ok;
+            health.is_local_position_ok = event.is_local_position_ok;
+            health.is_global_position_ok = event.is_global_position_ok;
+            health.is_home_position_ok = event.is_home_position_ok;
+            health.is_armable = event.is_armable;
+        });
+    });
 
     bus.subscribe<AttitudeEvent>([this](const AttitudeEvent& event){
-        this->gcsMessageHandler->getTelemetryData()->yaw = event.yaw;
-        this->gcsMessageHandler->getTelemetryData()->pitch = event.pitch;
-        this->gcsMessageHandler->getTelemetryData()->roll = event.roll;
-        this->gcsMessageHandler->updateMessage();
+        if (!this->gcsMessageHandler) {
+            return;
+        }
+        this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
+            telemetry.yaw = event.yaw;
+            telemetry.pitch = event.pitch;
+            telemetry.roll = event.roll;
+        });
     });
 
     bus.subscribe<VehicleTypeEvent>([this](const VehicleTypeEvent& event){
+        if (!this->configManager) {
+            std::cerr << "EventController: Vehicle type update ignored, config manager not ready.\n";
+            return;
+        }
         if(event.vehicle_type == "QUADROTOR") {
             this->configManager->vehicle_type = VehicleType::QUADCOPTER;
         } else if(event.vehicle_type == "FIXED_WING") {
@@ -161,6 +201,7 @@ void EventController::init(EventBus& bus) {
             std::cerr << "EventController: Unknown vehicle type received: " << event.vehicle_type << "\n";
         }
     });
+
     bus.subscribe<Px4StatusEvent>([this](const Px4StatusEvent& ev) {
         if (!this->gcsConnectionManager) {
             return;
@@ -174,7 +215,6 @@ void EventController::init(EventBus& bus) {
         std::cout << "EventController: Sending PX4 Status - Severity: " << ev.severity << ", Text: " << ev.text << "\n";
 
         this->gcsConnectionManager->sendData(j.dump() + "\n");
- 
     });
 
     bus.subscribe<SetHomeRequestEvent>([this](const SetHomeRequestEvent& event) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 #include "core/connection/ConnectionManager.h"
 #include "core/communication/TelemetryManager.h"
 #include "core/connection/gcs/GCSConnectionManager.h"
@@ -39,4 +40,7 @@ private:
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();
     void configure();
+    // Thread govdelerini sarar: kacan bir exception surecin cokmesine degil
+    // loglanmasina yol acar.
+    static void runGuarded(const char* threadName, const std::function<void()>& body);
 };

@@ -7,206 +7,296 @@
 #include <functional>
 #include <iostream>
 #include <vector>
+#include <string>
+#include <cmath>
 
 class GCSRawMissionHandler {
     public:
         GCSRawMissionHandler(EventBus& bus) : bus(bus) {}
         ~GCSRawMissionHandler() = default;
-    
+
         void handleMission(const nlohmann::json& missionJson) {
             std::cout << "GCSRawMissionHandler: Handling mission data\n";
-            std::vector<Waypoint> waypoints;
-            waypoints.reserve(20); // Pre-allocate space to avoid reallocation
 
-            if (missionJson.contains("waypoints") && missionJson["waypoints"].is_array()) {
-                uint16_t seq = 0; // Sequence counter
-                bool is_first = true; // Track first waypoint
-                for (const auto& wp : missionJson["waypoints"]) {
-                    if(wp.contains("command") && wp["command"] == "MAV_CMD_NAV_TAKEOFF") {
-                        mavsdk::MissionRaw::MissionItem item{};
-                        item.seq = seq++;
-                        item.current = is_first ? 1 : 0;
-                        is_first = false;
-                        item.command = MAV_CMD_NAV_TAKEOFF;
-                        item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
-                        item.mission_type = MAV_MISSION_TYPE_MISSION;
-                        
-                        if(!wp.contains("lat") || !wp.contains("lon") || !wp.contains("alt")) {
-                            std::cerr << "GCSRawMissionHandler: Takeoff missing required fields (lat, lon, alt).\n";
-                            continue;
-                        }
-                        double lat = wp["lat"].get<double>();
-                        double lon = wp["lon"].get<double>();
-                        float alt = wp["alt"].get<float>();
-                        item.x = static_cast<int32_t>(lat * 1e7);
-                        item.y = static_cast<int32_t>(lon * 1e7);
-                        item.z = alt;
-                        
-                        // param1: minimum pitch (default 0)
-                        item.param1 = wp.value("min_pitch", 0.0f);
-                        // param4: yaw angle
-                        if(wp.contains("yaw_deg")){
-                            item.param4 = wp.value("yaw_deg", 0.0f);
-                        } else {
-                            item.param4 = 0.0f;
-                        }
-                        item.autocontinue = 1;
-                        
-                        Waypoint rawWaypoint;
-                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
-                        rawWaypoint.rawMissionItem = item;
-                        waypoints.push_back(rawWaypoint);
-
-                    }else if(wp.contains("command") && wp["command"] == "MAV_CMD_NAV_WAYPOINT") {
-                        mavsdk::MissionRaw::MissionItem item{};
-                        item.seq = seq++;
-                        item.current = is_first ? 1 : 0;
-                        is_first = false;
-                        item.command = MAV_CMD_NAV_WAYPOINT;
-                        item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
-                        item.mission_type = MAV_MISSION_TYPE_MISSION;
-                        
-                        if(!wp.contains("lat") || !wp.contains("lon") || !wp.contains("alt")) {
-                            std::cerr << "GCSRawMissionHandler: Waypoint missing required fields (lat, lon, alt).\n";
-                            continue;
-                        }
-                        double lat = wp["lat"].get<double>();
-                        double lon = wp["lon"].get<double>();
-                        float alt = wp["alt"].get<float>();
-                        item.x = static_cast<int32_t>(lat * 1e7);
-                        item.y = static_cast<int32_t>(lon * 1e7);
-                        item.z = alt;
-                        if(wp.contains("is_fly_through")){
-                            item.autocontinue = wp.value("is_fly_through", true);
-                        } else {
-                            item.autocontinue = true; // Default to true if not specified
-                        }
-                        if(wp.contains("acceptance_radius")){
-                            item.param2 = wp.value("acceptance_radius", 5.0f);
-                        } else {
-                            item.param2 = 5.0f; // Default to 5.0 if not specified
-                        }
-
-                        if(wp.contains("yaw_deg")){
-                            item.param4 = wp.value("yaw_deg", 0.0f);
-                        } else {
-                            item.param4 = 0.0f; // Default to 0.0 if not specified
-                        }
-                        
-
-                        Waypoint rawWaypoint;
-                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
-                        rawWaypoint.rawMissionItem = item;
-                        waypoints.push_back(rawWaypoint);
-
-                    }else if(wp.contains("command") && wp["command"] == "MAV_CMD_DO_CHANGE_SPEED") {
-                        mavsdk::MissionRaw::MissionItem item{};
-                        std::cout << "GCSRawMissionHandler: Change speed command: " << "\n";
-                        item.seq = seq++;
-                        item.current = 0;
-                        item.command = MAV_CMD_DO_CHANGE_SPEED;
-                        item.frame = MAV_FRAME_MISSION;
-                        item.mission_type = MAV_MISSION_TYPE_MISSION;
-                        if(!wp.contains("speed")) {
-                            std::cerr << "GCSRawMissionHandler: Change speed command missing required field (speed).\n";
-                            continue;
-                        }
-                        item.param1 = 0; // Speed type: 0 = airspeed
-                        item.param2 = wp["speed"].get<float>(); // Speed in m/s
-                        item.param3 = -1; // Throttle percentage: -1 = no change
-                        item.param4 = 0; // 0 = absolute speed, 1 = relative
-                        item.autocontinue = 1; // DO commands must autocontinue
-                        item.x = 0;
-                        item.y = 0;
-                        item.z = 0;
-
-                        Waypoint rawWaypoint;
-                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
-                        rawWaypoint.rawMissionItem = item;
-                        waypoints.push_back(rawWaypoint);
-                    }else if (wp["command"] == "MAV_CMD_NAV_LAND") {
-                        mavsdk::MissionRaw::MissionItem item{};
-                        item.seq = seq++;
-                        item.current = 0;
-                        item.command = MAV_CMD_NAV_LAND;
-                        item.frame   = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
-                        item.mission_type = MAV_MISSION_TYPE_MISSION;
-
-                        double lat = wp["lat"].get<double>();
-                        double lon = wp["lon"].get<double>();
-                        item.x = static_cast<int32_t>(lat * 1e7);
-                        item.y = static_cast<int32_t>(lon * 1e7);
-                        item.z = 0.0f;
-
-                        item.param4 = wp.value("yaw_deg", 0.0f); // pist heading
-                        item.autocontinue = 1;
-
-                        Waypoint rawWaypoint;
-                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
-                        rawWaypoint.rawMissionItem = item;
-                        waypoints.push_back(rawWaypoint);
-                        
-                    }else if(wp["command"] == "MAV_CMD_NAV_LOITER_TO_ALT"){
-                        mavsdk::MissionRaw::MissionItem item{};
-                        item.seq = seq++;
-                        item.current = 0;
-                        item.command = MAV_CMD_NAV_LOITER_TO_ALT;
-                        item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
-                        item.mission_type = MAV_MISSION_TYPE_MISSION;
-                        
-                        if(!wp.contains("lat") || !wp.contains("lon") || !wp.contains("alt")) {
-                            std::cerr << "GCSRawMissionHandler: Loiter to alt waypoint missing required fields (lat, lon, alt).\n";
-                            continue;
-                        }
-                        double lat = wp["lat"].get<double>();
-                        double lon = wp["lon"].get<double>();
-                        float alt = wp["alt"].get<float>();
-                        item.x = static_cast<int32_t>(lat * 1e7);
-                        item.y = static_cast<int32_t>(lon * 1e7);
-                        item.z = alt;
-                        
-                        // param1: Heading Required (0=False, 1=True)
-                        item.param1 = wp.value("heading_required", 0.0f);
-                        
-                        // param2: Loiter radius in meters
-                        if(wp.contains("loiter_radius")){
-                            item.param2 = wp.value("loiter_radius", 30.0f);
-                        } else {
-                            item.param2 = 30.0f; // Default 30m radius
-                        }
-                        
-                        // param3: Empty (not used)
-                        item.param3 = 0.0f;
-                        
-                        // param4: Exit xtrack location: 0 for center, 1 for exit location
-                        item.param4 = wp.value("exit_xtrack", 0.0f);
-
-                        if(wp.contains("is_fly_through")){
-                            item.autocontinue = wp.value("is_fly_through", true);
-                        } else {
-                            item.autocontinue = true; // Default to true if not specified
-                        }
-
-                        Waypoint rawWaypoint;
-                        rawWaypoint.type = MissionType::MAV_RAW_MISSION;
-                        rawWaypoint.rawMissionItem = item;
-                        waypoints.push_back(rawWaypoint);
-                    }else if(wp.contains("command") && wp["command"] == "MAV_CMD_NAV_TAKEOFF"){
-
-                    }
-                    else {
-                        std::cerr << "GCSRawMissionHandler: Waypoint missing 'command' field.\n";
-                    }
-                }
-                std::cout << "GCSRawMissionHandler: Total waypoints processed: " << waypoints.size() << "\n";
-                std::string mission_id = missionJson.value("mission_id", "default");
-                std::cout << "GCSRawMissionHandler: Publishing event for mission_id: " << mission_id << "\n";
-                bus.publish(MissionReceivedEvent{waypoints, mission_id});
-                std::cout << "GCSRawMissionHandler: Event published successfully\n";
-            } else {
+            if (!missionJson.is_object() || !missionJson.contains("waypoints") ||
+                !missionJson["waypoints"].is_array()) {
                 std::cerr << "GCSRawMissionHandler: Mission JSON does not contain valid 'waypoints' array.\n";
+                return;
             }
+
+            std::vector<Waypoint> waypoints;
+            waypoints.reserve(missionJson["waypoints"].size());
+
+            uint16_t seq = 0;     // Sequence counter
+            bool is_first = true; // Track first waypoint
+            size_t index = 0;
+
+            for (const auto& wp : missionJson["waypoints"]) {
+                const size_t wpIndex = index++;
+
+                if (!wp.is_object()) {
+                    std::cerr << "GCSRawMissionHandler: Waypoint #" << wpIndex
+                              << " is not an object, skipping.\n";
+                    continue;
+                }
+
+                std::string command;
+                if (!getString(wp, "command", command)) {
+                    std::cerr << "GCSRawMissionHandler: Waypoint #" << wpIndex
+                              << " missing or invalid 'command' field, skipping.\n";
+                    continue;
+                }
+
+                mavsdk::MissionRaw::MissionItem item{};
+                bool ok = false;
+
+                try {
+                    if (command == "MAV_CMD_NAV_TAKEOFF") {
+                        ok = buildTakeoff(wp, wpIndex, item);
+                    } else if (command == "MAV_CMD_NAV_WAYPOINT") {
+                        ok = buildWaypoint(wp, wpIndex, item);
+                    } else if (command == "MAV_CMD_DO_CHANGE_SPEED") {
+                        ok = buildChangeSpeed(wp, wpIndex, item);
+                    } else if (command == "MAV_CMD_NAV_LAND") {
+                        ok = buildLand(wp, wpIndex, item);
+                    } else if (command == "MAV_CMD_NAV_LOITER_TO_ALT") {
+                        ok = buildLoiterToAlt(wp, wpIndex, item);
+                    } else {
+                        std::cerr << "GCSRawMissionHandler: Waypoint #" << wpIndex
+                                  << " has unsupported command '" << command << "', skipping.\n";
+                        continue;
+                    }
+                } catch (const nlohmann::json::exception& e) {
+                    std::cerr << "GCSRawMissionHandler: JSON error on waypoint #" << wpIndex
+                              << " (" << command << "): " << e.what() << ", skipping.\n";
+                    continue;
+                }
+
+                if (!ok) {
+                    continue; // Hatali waypoint atlanir; seq numarasi harcanmaz.
+                }
+
+                // seq/current sadece gecerli item uretildikten sonra atanir:
+                // aksi halde atlanan bir waypoint sequence'te bosluk birakir ve
+                // PX4 gorev yuklemesini reddeder.
+                item.seq = seq++;
+                item.current = (is_first && usesCurrentFlag(command)) ? 1 : 0;
+                if (usesCurrentFlag(command)) {
+                    is_first = false;
+                }
+                item.mission_type = MAV_MISSION_TYPE_MISSION;
+
+                Waypoint rawWaypoint;
+                rawWaypoint.type = MissionType::MAV_RAW_MISSION;
+                rawWaypoint.rawMissionItem = item;
+                waypoints.push_back(rawWaypoint);
+            }
+
+            std::cout << "GCSRawMissionHandler: Total waypoints processed: " << waypoints.size() << "\n";
+            if (waypoints.empty()) {
+                std::cerr << "GCSRawMissionHandler: No valid waypoints, mission not published.\n";
+                return;
+            }
+
+            std::string mission_id = "default";
+            getString(missionJson, "mission_id", mission_id);
+            std::cout << "GCSRawMissionHandler: Publishing event for mission_id: " << mission_id << "\n";
+            bus.publish(MissionReceivedEvent{waypoints, mission_id});
+            std::cout << "GCSRawMissionHandler: Event published successfully\n";
         }
+
     private:
         EventBus& bus;
+
+        // Orijinal davranis: 'current' bayragi yalnizca ilk TAKEOFF/WAYPOINT
+        // ogesine verilir, DO_CHANGE_SPEED / LAND / LOITER etkilemez.
+        static bool usesCurrentFlag(const std::string& command) {
+            return command == "MAV_CMD_NAV_TAKEOFF" || command == "MAV_CMD_NAV_WAYPOINT";
+        }
+
+        // ---- Tip guvenli JSON okuyucular -------------------------------------
+        // nlohmann operator[]/value() eksik veya yanlis tipli alanlarda
+        // json::type_error atar; bu yardimcilar bunun yerine false doner.
+
+        static bool getString(const nlohmann::json& j, const char* key, std::string& out) {
+            if (!j.contains(key) || !j[key].is_string()) {
+                return false;
+            }
+            out = j[key].get<std::string>();
+            return true;
+        }
+
+        static bool getDouble(const nlohmann::json& j, const char* key, double& out) {
+            if (!j.contains(key) || !j[key].is_number()) {
+                return false;
+            }
+            const double value = j[key].get<double>();
+            if (!std::isfinite(value)) {
+                return false;
+            }
+            out = value;
+            return true;
+        }
+
+        static bool getFloat(const nlohmann::json& j, const char* key, float& out) {
+            double value = 0.0;
+            if (!getDouble(j, key, value)) {
+                return false;
+            }
+            out = static_cast<float>(value);
+            return true;
+        }
+
+        static float floatOr(const nlohmann::json& j, const char* key, float fallback) {
+            float value = 0.0f;
+            return getFloat(j, key, value) ? value : fallback;
+        }
+
+        static bool boolOr(const nlohmann::json& j, const char* key, bool fallback) {
+            if (!j.contains(key)) {
+                return fallback;
+            }
+            if (j[key].is_boolean()) {
+                return j[key].get<bool>();
+            }
+            if (j[key].is_number()) {
+                return j[key].get<double>() != 0.0;
+            }
+            return fallback;
+        }
+
+        // lat/lon 1e7 ile carpilip int32'ye cast ediliyor; aralik disi bir deger
+        // tasma yapip aracin bambaska bir koordinata ucmasina yol acar.
+        static bool readPosition(const nlohmann::json& wp, size_t wpIndex, const char* what,
+                                 double& lat, double& lon) {
+            if (!getDouble(wp, "lat", lat) || !getDouble(wp, "lon", lon)) {
+                std::cerr << "GCSRawMissionHandler: " << what << " #" << wpIndex
+                          << " missing or invalid 'lat'/'lon'.\n";
+                return false;
+            }
+            if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+                std::cerr << "GCSRawMissionHandler: " << what << " #" << wpIndex
+                          << " has out-of-range coordinates (lat=" << lat
+                          << ", lon=" << lon << "), skipping.\n";
+                return false;
+            }
+            return true;
+        }
+
+        static void setPosition(mavsdk::MissionRaw::MissionItem& item, double lat, double lon) {
+            item.x = static_cast<int32_t>(lat * 1e7);
+            item.y = static_cast<int32_t>(lon * 1e7);
+        }
+
+        // ---- Komut kuruculari -------------------------------------------------
+
+        static bool buildTakeoff(const nlohmann::json& wp, size_t wpIndex,
+                                 mavsdk::MissionRaw::MissionItem& item) {
+            double lat = 0.0, lon = 0.0;
+            float alt = 0.0f;
+            if (!readPosition(wp, wpIndex, "Takeoff", lat, lon)) {
+                return false;
+            }
+            if (!getFloat(wp, "alt", alt)) {
+                std::cerr << "GCSRawMissionHandler: Takeoff #" << wpIndex
+                          << " missing or invalid 'alt'.\n";
+                return false;
+            }
+
+            item.command = MAV_CMD_NAV_TAKEOFF;
+            item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
+            setPosition(item, lat, lon);
+            item.z = alt;
+            item.param1 = floatOr(wp, "min_pitch", 0.0f); // minimum pitch
+            item.param4 = floatOr(wp, "yaw_deg", 0.0f);   // yaw angle
+            item.autocontinue = 1;
+            return true;
+        }
+
+        static bool buildWaypoint(const nlohmann::json& wp, size_t wpIndex,
+                                  mavsdk::MissionRaw::MissionItem& item) {
+            double lat = 0.0, lon = 0.0;
+            float alt = 0.0f;
+            if (!readPosition(wp, wpIndex, "Waypoint", lat, lon)) {
+                return false;
+            }
+            if (!getFloat(wp, "alt", alt)) {
+                std::cerr << "GCSRawMissionHandler: Waypoint #" << wpIndex
+                          << " missing or invalid 'alt'.\n";
+                return false;
+            }
+
+            item.command = MAV_CMD_NAV_WAYPOINT;
+            item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
+            setPosition(item, lat, lon);
+            item.z = alt;
+            item.autocontinue = boolOr(wp, "is_fly_through", true) ? 1 : 0;
+            item.param2 = floatOr(wp, "acceptance_radius", 5.0f);
+            item.param4 = floatOr(wp, "yaw_deg", 0.0f);
+            return true;
+        }
+
+        static bool buildChangeSpeed(const nlohmann::json& wp, size_t wpIndex,
+                                     mavsdk::MissionRaw::MissionItem& item) {
+            float speed = 0.0f;
+            if (!getFloat(wp, "speed", speed)) {
+                std::cerr << "GCSRawMissionHandler: Change speed #" << wpIndex
+                          << " missing or invalid 'speed'.\n";
+                return false;
+            }
+            std::cout << "GCSRawMissionHandler: Change speed command: " << speed << " m/s\n";
+
+            item.command = MAV_CMD_DO_CHANGE_SPEED;
+            item.frame = MAV_FRAME_MISSION;
+            item.param1 = 0;         // Speed type: 0 = airspeed
+            item.param2 = speed;     // Speed in m/s
+            item.param3 = -1;        // Throttle percentage: -1 = no change
+            item.param4 = 0;         // 0 = absolute speed, 1 = relative
+            item.autocontinue = 1;   // DO commands must autocontinue
+            item.x = 0;
+            item.y = 0;
+            item.z = 0;
+            return true;
+        }
+
+        static bool buildLand(const nlohmann::json& wp, size_t wpIndex,
+                              mavsdk::MissionRaw::MissionItem& item) {
+            double lat = 0.0, lon = 0.0;
+            if (!readPosition(wp, wpIndex, "Land", lat, lon)) {
+                return false;
+            }
+
+            item.command = MAV_CMD_NAV_LAND;
+            item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
+            setPosition(item, lat, lon);
+            item.z = 0.0f;
+            item.param4 = floatOr(wp, "yaw_deg", 0.0f); // pist heading
+            item.autocontinue = 1;
+            return true;
+        }
+
+        static bool buildLoiterToAlt(const nlohmann::json& wp, size_t wpIndex,
+                                     mavsdk::MissionRaw::MissionItem& item) {
+            double lat = 0.0, lon = 0.0;
+            float alt = 0.0f;
+            if (!readPosition(wp, wpIndex, "Loiter to alt", lat, lon)) {
+                return false;
+            }
+            if (!getFloat(wp, "alt", alt)) {
+                std::cerr << "GCSRawMissionHandler: Loiter to alt #" << wpIndex
+                          << " missing or invalid 'alt'.\n";
+                return false;
+            }
+
+            item.command = MAV_CMD_NAV_LOITER_TO_ALT;
+            item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
+            setPosition(item, lat, lon);
+            item.z = alt;
+            item.param1 = floatOr(wp, "heading_required", 0.0f); // 0=False, 1=True
+            item.param2 = floatOr(wp, "loiter_radius", 30.0f);   // Loiter radius (m)
+            item.param3 = 0.0f;                                  // Empty (not used)
+            item.param4 = floatOr(wp, "exit_xtrack", 0.0f);      // 0=center, 1=exit location
+            item.autocontinue = boolOr(wp, "is_fly_through", true) ? 1 : 0;
+            return true;
+        }
 };

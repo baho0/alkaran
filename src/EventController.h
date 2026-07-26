@@ -18,15 +18,20 @@ public:
     }
     ~EventController() = default;
 
-    CommandManager* commandManager;
-    TelemetryManager* telemetryManager;
-    ConnectionManager* connectionManager;
-    GCSConnectionManager* gcsConnectionManager;
-    GCSParser* gcsParser;
-    MissionHandler* missionHandler;
-    GCSMessageHandler* gcsMessageHandler;
-    ConfigManager* configManager;
-    
+    // Bu isaretciler ApplicationManager tarafindan baglanir. Ilk degerleri
+    // nullptr olmali: init() constructor icinde abone oldugu icin, baglanmadan
+    // once bir olay gelirse belirsiz degerli bir isaretci "if (ptr)" kontrolunu
+    // gecip cokerdi.
+    CommandManager* commandManager = nullptr;
+    TelemetryManager* telemetryManager = nullptr;
+    ConnectionManager* connectionManager = nullptr;
+    GCSConnectionManager* gcsConnectionManager = nullptr;
+    GCSParser* gcsParser = nullptr;
+    MissionHandler* missionHandler = nullptr;
+    GCSMessageHandler* gcsMessageHandler = nullptr;
+    ConfigManager* configManager = nullptr;
+
+
 private:
     // Slots
     void onPositionEvent(const PositionEvent& event);
