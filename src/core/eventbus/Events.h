@@ -62,6 +62,20 @@ struct MissionStartRequestEvent {
     std::string mission_id;
 };
 
+// Yukleme/baslatma sonucu GCS'e bildirilir; aksi halde yer istasyonu
+// gorevin araca gercekten gidip gitmedigini hic ogrenemez.
+struct MissionUploadResultEvent {
+    std::string mission_id;
+    bool success = false;
+    std::string message;
+};
+
+struct MissionStartResultEvent {
+    std::string mission_id;
+    bool success = false;
+    std::string message;
+};
+
 
 struct BatteryEvent {
     float remaining_percent;

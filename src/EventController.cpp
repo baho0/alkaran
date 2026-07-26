@@ -217,6 +217,30 @@ void EventController::init(EventBus& bus) {
         this->gcsConnectionManager->sendData(j.dump() + "\n");
     });
 
+    bus.subscribe<MissionUploadResultEvent>([this](const MissionUploadResultEvent& event) {
+        if (!this->gcsConnectionManager) {
+            return;
+        }
+        json j;
+        j["type"]       = "mission_upload_result";
+        j["mission_id"] = event.mission_id;
+        j["success"]    = event.success;
+        j["message"]    = event.message;
+        this->gcsConnectionManager->sendData(j.dump() + "\n");
+    });
+
+    bus.subscribe<MissionStartResultEvent>([this](const MissionStartResultEvent& event) {
+        if (!this->gcsConnectionManager) {
+            return;
+        }
+        json j;
+        j["type"]       = "mission_start_result";
+        j["mission_id"] = event.mission_id;
+        j["success"]    = event.success;
+        j["message"]    = event.message;
+        this->gcsConnectionManager->sendData(j.dump() + "\n");
+    });
+
     bus.subscribe<PhotoCapturedEvent>([this](const PhotoCapturedEvent& event) {
         std::cout << "EventController: Photo captured: " << event.path << "\n";
         if (!this->gcsConnectionManager) {

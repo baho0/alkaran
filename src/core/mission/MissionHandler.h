@@ -16,6 +16,7 @@
 #include <vector>
 #include <atomic>
 #include <exception>
+#include <sstream>
 
 class MissionHandler {
 public:
@@ -43,6 +44,7 @@ public:
         std::vector<Waypoint> items;
         if (!copyMissionItems(missionId, items)) {
             std::cerr << "MissionHandler: Mission '" << missionId << "' not found!\n";
+            publishStartResult(missionId, false, "mission not found");
             return;
         }
 
@@ -51,6 +53,7 @@ public:
         if (systems.empty() || systems.front() == nullptr) {
             std::cerr << "MissionHandler: No system connected, cannot start mission '"
                       << missionId << "'!\n";
+            publishStartResult(missionId, false, "no system connected");
             return;
         }
 
@@ -70,6 +73,7 @@ public:
         if (arm_result != mavsdk::Action::Result::Success) {
             std::cerr << "MissionHandler: Arming failed (" << arm_result
                       << "), not starting mission '" << missionId << "'.\n";
+            publishStartResult(missionId, false, "arming failed");
             return;
         }
 
@@ -79,26 +83,32 @@ public:
         if (isRawMission) {
             if (!missionRaw) {
                 std::cerr << "MissionHandler: MissionRaw plugin not initialized!\n";
+                publishStartResult(missionId, false, "mission_raw plugin not initialized");
                 return;
             }
-            missionRaw->start_mission_async([this](mavsdk::MissionRaw::Result result) {
-                if (result == mavsdk::MissionRaw::Result::Success) {
+            missionRaw->start_mission_async([this, missionId](mavsdk::MissionRaw::Result result) {
+                const bool ok = (result == mavsdk::MissionRaw::Result::Success);
+                if (ok) {
                     std::cout << "MissionHandler: Raw mission started successfully!\n";
                 } else {
                     std::cerr << "MissionHandler: Raw mission start failed: " << result << "\n";
                 }
+                publishStartResult(missionId, ok, resultToString(result));
             });
         } else {
             if (!mission) {
                 std::cerr << "MissionHandler: Mission plugin not initialized!\n";
+                publishStartResult(missionId, false, "mission plugin not initialized");
                 return;
             }
-            mission->start_mission_async([this](mavsdk::Mission::Result result) {
-                if (result == mavsdk::Mission::Result::Success) {
+            mission->start_mission_async([this, missionId](mavsdk::Mission::Result result) {
+                const bool ok = (result == mavsdk::Mission::Result::Success);
+                if (ok) {
                     std::cout << "MissionHandler: Mission started successfully!\n";
                 } else {
                     std::cerr << "MissionHandler: Mission start failed: " << result << "\n";
                 }
+                publishStartResult(missionId, ok, resultToString(result));
             });
         }
     }
@@ -107,6 +117,7 @@ public:
         std::vector<Waypoint> items;
         if (!copyMissionItems(missionId, items)) {
             std::cerr << "MissionHandler: Mission '" << missionId << "' not found!\n";
+            publishUploadResult(missionId, false, "mission not found");
             return;
         }
 
@@ -118,29 +129,35 @@ public:
         if (isRawMission) {
             if (!missionRaw) {
                 std::cerr << "MissionHandler: MissionRaw plugin not initialized!\n";
+                publishUploadResult(missionId, false, "mission_raw plugin not initialized");
                 return;
             }
             std::cout << "MissionHandler: Uploading raw mission '" << missionId << "'\n";
             auto rawItems = convertToRawMissionItems(items);
             auto result = missionRaw->upload_mission(rawItems);
-            if (result == mavsdk::MissionRaw::Result::Success) {
+            const bool ok = (result == mavsdk::MissionRaw::Result::Success);
+            if (ok) {
                 std::cout << "MissionHandler: Raw mission uploaded successfully (" << rawItems.size() << " items)!\n";
             } else {
                 std::cerr << "MissionHandler: Raw mission upload failed: " << result << "\n";
             }
+            publishUploadResult(missionId, ok, resultToString(result));
         } else {
             if (!mission) {
                 std::cerr << "MissionHandler: Mission plugin not initialized!\n";
+                publishUploadResult(missionId, false, "mission plugin not initialized");
                 return;
             }
             std::cout << "MissionHandler: Uploading standard mission '" << missionId << "'\n";
             currentMissionPlan = convertToMissionPlan(items);
             auto result = mission->upload_mission(currentMissionPlan);
-            if (result == mavsdk::Mission::Result::Success) {
+            const bool ok = (result == mavsdk::Mission::Result::Success);
+            if (ok) {
                 std::cout << "MissionHandler: Mission uploaded successfully!\n";
             } else {
                 std::cerr << "MissionHandler: Mission upload failed: " << result << "\n";
             }
+            publishUploadResult(missionId, ok, resultToString(result));
         }
     }
     void initializeMissionPlugin() {
@@ -172,6 +189,22 @@ private:
     std::mutex missionsMutex;
     std::unordered_map<std::string, MavMission> missions;
     EventBus& bus;
+
+    void publishUploadResult(const std::string& missionId, bool success, const std::string& message) {
+        bus.publish(MissionUploadResultEvent{missionId, success, message});
+    }
+
+    void publishStartResult(const std::string& missionId, bool success, const std::string& message) {
+        bus.publish(MissionStartResultEvent{missionId, success, message});
+    }
+
+    // MAVSDK sonuc enum'lari operator<< tanimlar; string'e cevirip olaya koyuyoruz.
+    template <typename Result>
+    static std::string resultToString(Result result) {
+        std::ostringstream out;
+        out << result;
+        return out.str();
+    }
 
     // Waypoint'leri kilit altinda kopyalar: cagiran taraf haritadaki referansla
     // degil kendi kopyasiyla calisir, boylece eszamanli addMission bir rehash
