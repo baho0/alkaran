@@ -90,19 +90,42 @@ void EventController::init(EventBus& bus) {
     });
 
     bus.subscribe<LandRequestEvent>([this](const LandRequestEvent& event) {
-        if (this->commandManager) {
-            std::cout << "EventController: Processing Land Request Event\n";
-            LandingCommand landingCommand;
-            landingCommand.execute(this->mavsdk);
+        if (!this->commandManager) {
+            std::cerr << "EventController: Land request ignored, command manager not ready.\n";
+            this->bus.publish(LandResultEvent{false, "command manager not ready"});
+            return;
         }
+        std::cout << "EventController: Processing Land Request Event\n";
+        LandingCommand landingCommand;
+        std::string message;
+        const bool ok = landingCommand.execute(this->mavsdk, message);
+        this->bus.publish(LandResultEvent{ok, message});
     });
 
     bus.subscribe<RtlRequestEvent>([this](const RtlRequestEvent& event) {
-        if (this->commandManager) {
-            std::cout << "EventController: Processing RTL Request Event\n";
-            RtlCommand rtlCommand;
-            rtlCommand.execute(this->mavsdk);
+        if (!this->commandManager) {
+            std::cerr << "EventController: RTL request ignored, command manager not ready.\n";
+            this->bus.publish(RtlResultEvent{false, "command manager not ready"});
+            return;
         }
+        std::cout << "EventController: Processing RTL Request Event\n";
+        RtlCommand rtlCommand;
+        std::string message;
+        const bool ok = rtlCommand.execute(this->mavsdk, message);
+        this->bus.publish(RtlResultEvent{ok, message});
+    });
+
+    bus.subscribe<HoldRequestEvent>([this](const HoldRequestEvent& event) {
+        if (!this->commandManager) {
+            std::cerr << "EventController: Hold request ignored, command manager not ready.\n";
+            this->bus.publish(HoldResultEvent{false, "command manager not ready"});
+            return;
+        }
+        std::cout << "EventController: Processing Hold Request Event\n";
+        HoldCommand holdCommand;
+        std::string message;
+        const bool ok = holdCommand.execute(this->mavsdk, message);
+        this->bus.publish(HoldResultEvent{ok, message});
     });
 
     bus.subscribe<GCSConnectedEvent>([this](const GCSConnectedEvent& event) {
@@ -243,6 +266,18 @@ void EventController::init(EventBus& bus) {
         this->gcsConnectionManager->sendData(j.dump() + "\n");
     });
 
+    bus.subscribe<HoldResultEvent>([this](const HoldResultEvent& event) {
+        this->sendCommandResult("hold_result", event.success, event.message);
+    });
+
+    bus.subscribe<RtlResultEvent>([this](const RtlResultEvent& event) {
+        this->sendCommandResult("rtl_result", event.success, event.message);
+    });
+
+    bus.subscribe<LandResultEvent>([this](const LandResultEvent& event) {
+        this->sendCommandResult("land_result", event.success, event.message);
+    });
+
     bus.subscribe<MissionUploadResultEvent>([this](const MissionUploadResultEvent& event) {
         if (!this->gcsConnectionManager) {
             return;
@@ -364,6 +399,18 @@ void EventController::onGotoRequest(const GotoRequestEvent& event) {
     result.longitude = event.longitude;
     result.absolute_altitude = absolute_altitude;
     this->bus.publish(result);
+}
+
+void EventController::sendCommandResult(const char* type, bool success,
+                                        const std::string& message) {
+    if (!this->gcsConnectionManager) {
+        return;
+    }
+    json j;
+    j["type"]    = type;
+    j["success"] = success;
+    j["message"] = message;
+    this->gcsConnectionManager->sendData(j.dump() + "\n");
 }
 
 void EventController::onPositionEvent(const PositionEvent& event) {

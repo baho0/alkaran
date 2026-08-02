@@ -13,4 +13,10 @@ struct Waypoint
     MissionType type = MissionType::MAV_MISSION;
     mavsdk::Mission::MissionItem missionItem = {};
     mavsdk::MissionRaw::MissionItem rawMissionItem = {};
+
+    // Bu waypoint'e varildiginda Pi kamerasiyla fotograf cekilsin mi.
+    // Gorev tipinden bagimsiz tutuluyor: MissionRaw::MissionItem'da
+    // camera_action alani yoktur, dolayisiyla raw gorevlerde isaret
+    // yalnizca burada tasinabilir.
+    bool take_photo = false;
 };

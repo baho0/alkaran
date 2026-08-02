@@ -5,6 +5,7 @@
 #include "../../eventbus/Events.h"
 #include <unordered_map>
 #include <functional>
+#include <cctype>
 #include <iostream>
 #include <string>
 
@@ -79,6 +80,16 @@ class GCSCommandHandler {
             return true;
         }
 
+        // Mod adi buyuk/kucuk harf duyarsiz karsilastirilir; GCS "hold" da
+        // gonderebiliyor, "HOLD" da.
+        static std::string toUpper(const std::string& text) {
+            std::string out = text;
+            for (char& c : out) {
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            return out;
+        }
+
         static bool readString(const nlohmann::json& cmd, const char* key, std::string& out) {
             if (!cmd.contains(key) || !cmd[key].is_string()) {
                 return false;
@@ -130,6 +141,33 @@ class GCSCommandHandler {
             {"rtl", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing RTL command\n";
                 bus.publish(RtlRequestEvent{});
+            }},
+            {"hold", [this](const nlohmann::json& cmd){
+                std::cout << "GCSCommandHandler: Processing hold command\n";
+                bus.publish(HoldRequestEvent{});
+            }},
+            {"set_mode", [this](const nlohmann::json& cmd){
+                std::string mode;
+                if (!readString(cmd, "mode", mode)) {
+                    std::cerr << "GCSCommandHandler: set_mode command missing or invalid 'mode' field (must be a string).\n";
+                    return;
+                }
+                const std::string normalized = toUpper(mode);
+                std::cout << "GCSCommandHandler: Processing set_mode command: " << normalized << "\n";
+
+                // Mod adlari ucus yazilimina gore degisir (PX4 "Hold",
+                // ArduPilot "Loiter"), bu yuzden esanlamlilar da kabul edilir.
+                if (normalized == "HOLD" || normalized == "LOITER" || normalized == "PAUSE") {
+                    bus.publish(HoldRequestEvent{});
+                } else if (normalized == "RTL" || normalized == "RETURN" ||
+                           normalized == "RETURN_TO_LAUNCH") {
+                    bus.publish(RtlRequestEvent{});
+                } else if (normalized == "LAND") {
+                    bus.publish(LandRequestEvent{});
+                } else {
+                    std::cerr << "GCSCommandHandler: Unknown mode '" << mode
+                              << "', ignoring. Supported: HOLD, RTL, LAND\n";
+                }
             }},
             {"set_home", [this](const nlohmann::json& cmd){
                 std::cout << "GCSCommandHandler: Processing set home command\n";

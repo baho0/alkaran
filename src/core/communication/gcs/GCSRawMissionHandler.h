@@ -89,6 +89,7 @@ class GCSRawMissionHandler {
                 Waypoint rawWaypoint;
                 rawWaypoint.type = MissionType::MAV_RAW_MISSION;
                 rawWaypoint.rawMissionItem = item;
+                rawWaypoint.take_photo = wantsPhoto(wp);
                 waypoints.push_back(rawWaypoint);
             }
 
@@ -107,6 +108,19 @@ class GCSRawMissionHandler {
 
     private:
         EventBus& bus;
+
+        // Bu waypoint'te Pi kamerasiyla fotograf cekilecek mi.
+        // MissionRaw::MissionItem'in camera_action alani olmadigi icin isaret
+        // JSON'dan okunup Waypoint uzerinde tasinir. Standart gorevlerle ayni
+        // alan adi ("camera_action": "TAKE_PHOTO") desteklenir; kisa yol olarak
+        // "take_photo": true de kabul edilir.
+        static bool wantsPhoto(const nlohmann::json& wp) {
+            std::string action;
+            if (getString(wp, "camera_action", action) && action == "TAKE_PHOTO") {
+                return true;
+            }
+            return boolOr(wp, "take_photo", false);
+        }
 
         // Orijinal davranis: 'current' bayragi yalnizca ilk TAKEOFF/WAYPOINT
         // ogesine verilir, DO_CHANGE_SPEED / LAND / LOITER etkilemez.

@@ -68,6 +68,17 @@ public:
         }
         lastProgressIndex = -1;
 
+        // Check if this is a raw mission
+        bool isRawMission = !items.empty() && items[0].type == MissionType::MAV_RAW_MISSION;
+        // Hangi ilerleme geri cagrisinin dinlenecegini belirler; arm'dan ONCE
+        // ayarlanmali, cunku PX4 arm sonrasi hemen ilerleme yayinlayabilir.
+        currentRunningIsRaw = isRawMission;
+
+        const int photoCount = countPhotoWaypoints(items);
+        std::cout << "MissionHandler: Mission '" << missionId << "' is "
+                  << (isRawMission ? "RAW" : "standard") << " with " << photoCount
+                  << " photo waypoint(s).\n";
+
         mavsdk::Action action{systems.front()};
         auto arm_result = action.arm();
         if (arm_result != mavsdk::Action::Result::Success) {
@@ -76,9 +87,6 @@ public:
             publishStartResult(missionId, false, "arming failed");
             return;
         }
-
-        // Check if this is a raw mission
-        bool isRawMission = !items.empty() && items[0].type == MissionType::MAV_RAW_MISSION;
 
         if (isRawMission) {
             if (!missionRaw) {
@@ -173,10 +181,16 @@ public:
             missionRaw = std::make_unique<mavsdk::MissionRaw>(systems.front());
 
             // Waypoint'lere ulasildikca kamera (fotograf cekme) aksiyonunu
-            // tetikleyebilmek icin gorev ilerlemesini dinle.
+            // tetikleyebilmek icin gorev ilerlemesini dinle. Standart ve raw
+            // gorevler AYRI plugin'lerden ilerleme bildirir; ikisine de abone
+            // olunmali, aksi halde raw gorevlerde hic fotograf cekilmez.
             mission->subscribe_mission_progress([this](mavsdk::Mission::MissionProgress progress) {
                 this->onMissionProgress(progress);
             });
+            missionRaw->subscribe_mission_progress(
+                [this](mavsdk::MissionRaw::MissionProgress progress) {
+                    this->onRawMissionProgress(progress);
+                });
         } catch (const std::exception& e) {
             std::cerr << "MissionHandler: Failed to initialize mission plugins: " << e.what() << "\n";
             mission.reset();
@@ -219,6 +233,16 @@ private:
         return true;
     }
 
+    static int countPhotoWaypoints(const std::vector<Waypoint>& items) {
+        int count = 0;
+        for (const auto& wp : items) {
+            if (wp.take_photo) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
     void logMissionSummary() {
         std::lock_guard<std::mutex> lock(missionsMutex);
         for (auto& entry : missions) {
@@ -247,34 +271,83 @@ private:
         return items;
     }
 
-    // Gorev ilerlemesi her degistiginde cagrilir (MAVSDK thread'i). Ulasilan
-    // waypoint'in kamera aksiyonu TakePhoto ise (mock) fotograf cekme
-    // fonksiyonunu tetikler.
+    // --- Gorev ilerlemesi -> fotograf tetiklemesi -------------------------
+    //
+    // DIKKAT - progress.current "VARILAN" waypoint degil, "GIDILMEKTE OLAN"
+    // waypoint'tir. MAVSDK kaynagi:
+    //     MISSION_ITEM_REACHED seq=N  ->  progress.current = N + 1
+    //     MISSION_CURRENT      seq=N  ->  progress.current = N
+    // Yani current == N geldiginde arac N-1'e VARMIS ve N'e dogru yola
+    // cikmistir. Fotograf N-1 icin cekilmelidir; current'i dogrudan indeks
+    // olarak kullanmak fotografi bir waypoint ERKEN cektirir ve son
+    // waypoint'in fotografi hic cekilmez.
+    //
+    // Iki plugin indeksi farkli anlamda kullanir:
+    //   * Mission     : MissionItem indeksi (MAVSDK ham indeksi geri esler)
+    //   * MissionRaw  : ham MAVLink 'seq' degeri (esleme yok)
+    // Ikisi de MISSION_CURRENT dinledigi icin, calisan gorev tipiyle
+    // eslesmeyen geri cagri yok sayilmazsa ayni kare iki kez cekilir.
+
     void onMissionProgress(const mavsdk::Mission::MissionProgress& progress) {
-        // Ayni waypoint icin tekrar tetiklenmeyi onle.
-        if (progress.current < 0 || progress.current == lastProgressIndex) {
+        if (currentRunningIsRaw) {
+            return; // raw gorev calisiyor, standart plugin'in raporu gecersiz
+        }
+        handleProgress(progress.current, /*byRawSeq=*/false);
+    }
+
+    void onRawMissionProgress(const mavsdk::MissionRaw::MissionProgress& progress) {
+        if (!currentRunningIsRaw) {
+            return; // standart gorev calisiyor
+        }
+        handleProgress(progress.current, /*byRawSeq=*/true);
+    }
+
+    void handleProgress(int current, bool byRawSeq) {
+        // Mukerrer tetiklemeyi ele (ayni current birden cok kez bildirilebilir).
+        if (current < 0 || current == lastProgressIndex) {
             return;
         }
-        lastProgressIndex = progress.current;
+        lastProgressIndex = current;
+
+        // current == N  =>  N-1'e varildi.
+        const int reached = current - 1;
+        if (reached < 0) {
+            return; // gorev daha yeni basladi, henuz hicbir waypoint'e varilmadi
+        }
 
         Waypoint wp;
-        {
-            std::lock_guard<std::mutex> lock(missionsMutex);
-            auto it = missions.find(currentRunningMissionId);
-            if (it == missions.end()) {
-                return;
+        if (!findWaypoint(reached, byRawSeq, wp) || !wp.take_photo) {
+            return;
+        }
+        capturePhoto(reached);
+    }
+
+    bool findWaypoint(int reached, bool byRawSeq, Waypoint& out) {
+        std::lock_guard<std::mutex> lock(missionsMutex);
+        auto it = missions.find(currentRunningMissionId);
+        if (it == missions.end()) {
+            return false;
+        }
+        const auto& items = it->second.getMissionItems();
+
+        if (byRawSeq) {
+            // Raw'da vektor indeksi yerine seq ile esle: filtrelenen ogeler
+            // yuzunden ikisi ayrisabilir.
+            for (const auto& wp : items) {
+                if (wp.type == MissionType::MAV_RAW_MISSION &&
+                    static_cast<int>(wp.rawMissionItem.seq) == reached) {
+                    out = wp;
+                    return true;
+                }
             }
-            const auto& items = it->second.getMissionItems();
-            if (progress.current >= static_cast<int>(items.size())) {
-                return;
-            }
-            wp = items[progress.current];
+            return false;
         }
 
-        if (wp.type == MissionType::MAV_MISSION &&
-            wp.missionItem.camera_action == mavsdk::Mission::MissionItem::CameraAction::TakePhoto) {
-            capturePhoto(progress.current);
+        if (reached >= static_cast<int>(items.size())) {
+            return false;
         }
+        out = items[reached];
+        return true;
     }
 
     // Cekim istegi olay veriyoluna birakilir; CameraManager bunu kendi is
@@ -300,4 +373,7 @@ private:
     // ilerleme indeksi (ayni waypoint icin mukerrer tetiklemeyi onlemek icin).
     std::string currentRunningMissionId; // missionsMutex ile korunur
     std::atomic<int> lastProgressIndex{-1};
+    // Calisan gorev raw mi: hangi ilerleme geri cagrisinin gecerli oldugunu
+    // belirler (iki plugin de MISSION_CURRENT dinliyor).
+    std::atomic<bool> currentRunningIsRaw{false};
 };

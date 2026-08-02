@@ -42,8 +42,27 @@ struct DisarmRequestEvent {
 struct LandRequestEvent {
 };
 
+struct LandResultEvent {
+    bool success = false;
+    std::string message;
+};
+
 struct RtlRequestEvent {
 
+};
+
+struct RtlResultEvent {
+    bool success = false;
+    std::string message;
+};
+
+// Araci Hold/Loiter moduna alma istegi (mevcut konumda bekle).
+struct HoldRequestEvent {
+};
+
+struct HoldResultEvent {
+    bool success = false;
+    std::string message;
 };
 
 struct MissionReceivedEvent {

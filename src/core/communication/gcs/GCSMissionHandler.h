@@ -143,6 +143,10 @@ class GCSMissionHandler {
                 Waypoint waypoint;
                 waypoint.type = MissionType::MAV_MISSION;
                 waypoint.missionItem = item;
+                // Pi kamerasi tetiklemesi gorev tipinden bagimsiz bu bayrakla
+                // yapilir (raw gorevlerde camera_action alani yok).
+                waypoint.take_photo =
+                    (item.camera_action == mavsdk::Mission::MissionItem::CameraAction::TakePhoto);
                 waypoints.push_back(waypoint);
             }
 

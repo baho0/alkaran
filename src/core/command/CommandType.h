@@ -7,5 +7,6 @@ enum class CommandType{
     DISARM,
     LANDING,
     RTL,
-    GOTO
+    GOTO,
+    HOLD
 };

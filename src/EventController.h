@@ -37,6 +37,8 @@ private:
     // Slots
     void onPositionEvent(const PositionEvent& event);
     void onGotoRequest(const GotoRequestEvent& event);
+    // Basit "komut kabul edildi mi" cevaplarini GCS'e gonderir.
+    void sendCommandResult(const char* type, bool success, const std::string& message);
     //
     void init(EventBus& bus);
     EventBus& bus;

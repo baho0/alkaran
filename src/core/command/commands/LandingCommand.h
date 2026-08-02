@@ -4,30 +4,37 @@
 #include <mavsdk/mavsdk.hpp>
 #include <mavsdk/plugins/action/action.hpp>
 #include <iostream>
+#include <string>
 #include <thread>
 #include <chrono>
 
 class LandingCommand : public ICommand {
 public:
     void execute(mavsdk::Mavsdk& mavsdk) override {
+        std::string message;
+        execute(mavsdk, message);
+    }
+
+    bool execute(mavsdk::Mavsdk& mavsdk, std::string& message) {
         auto systems = mavsdk.systems();
-        if (systems.empty()) {
+        if (systems.empty() || systems.front() == nullptr) {
+            message = "no system connected";
             std::cerr << "LandingCommand: No system connected!\n";
-            return;
+            return false;
         }
 
-        auto system = systems.front();
-
-        mavsdk::Action action{system};
+        mavsdk::Action action{systems.front()};
 
         std::cout << "Landing...\n";
-        auto landing_result = action.land();
-        if (landing_result != mavsdk::Action::Result::Success) {
-            std::cerr << "Landing failed: " << actionResultToString(landing_result) << "\n";
-            return;
+        const auto result = action.land();
+        message = actionResultToString(result);
+        if (result != mavsdk::Action::Result::Success) {
+            std::cerr << "Landing failed: " << message << "\n";
+            return false;
         }
 
         std::cout << "Landing command sent successfully!\n";
+        return true;
     }
 
     CommandType getType() const override {

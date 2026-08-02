@@ -8,6 +8,7 @@
 #include "commands/RtlCommand.h"
 #include "commands/FixedWingTakeoffCommand.h"
 #include "commands/GotoCommand.h"
+#include "commands/HoldCommand.h"
 #include "../config/ConfigManager.h"
 
 class CommandManager {
