@@ -10,6 +10,7 @@
 #include "core/mission/MissionHandler.h"
 #include "core/communication/gcs/GCSMessageHandler.h"
 #include "core/camera/CameraManager.h"
+#include "core/camera/PhotoStreamServer.h"
 #include "core/config/ConfigManager.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
@@ -38,6 +39,10 @@ private:
     std::unique_ptr<MissionHandler> missionHandler;
     std::unique_ptr<GCSMessageHandler> gcsMessageHandler;
     std::unique_ptr<ConfigManager> configManager;
+    // DIKKAT: cameraManager'dan ONCE bildirilmeli. Uyeler ters sirada yok
+    // edilir; boylece once kamera is parcacigi durur, sonra ona olay yayinlayan
+    // akis sunucusu kapanir.
+    std::unique_ptr<PhotoStreamServer> photoStreamServer;
     std::unique_ptr<CameraManager> cameraManager;
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();

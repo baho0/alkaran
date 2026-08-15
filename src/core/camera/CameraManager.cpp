@@ -548,6 +548,9 @@ void CameraManager::workerLoop() {
         }
 
         if (!camera_ready && !ensureCameraRunning()) {
+            // Started/Failed ciftini burada da koru: akis sunucusu her "begin"
+            // icin bir kapanis bekler.
+            _bus.publish(PhotoCaptureStartedEvent{request.waypoint_index, request.mission_id});
             _bus.publish(PhotoCaptureFailedEvent{request.waypoint_index, request.mission_id,
                                                  "camera process could not be started"});
             continue;
@@ -558,6 +561,10 @@ void CameraManager::workerLoop() {
 }
 
 void CameraManager::processRequest(const CaptureRequest& request) {
+    // Cekim bu noktada gercekten basliyor (kamera hazir, sinyal birazdan
+    // gidiyor). Fotograf akisi "begin" isaretini buradan tetikler.
+    _bus.publish(PhotoCaptureStartedEvent{request.waypoint_index, request.mission_id});
+
     const GeoTag tag = currentGeoTag();
 
     std::string path;

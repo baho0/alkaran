@@ -170,6 +170,15 @@ struct PhotoCaptureRequestEvent {
     std::string mission_id;
 };
 
+// Cekim gercekten basladi (istek kuyruktan alinip islenmeye baslandi).
+// Her PhotoCaptureStartedEvent'i mutlaka bir PhotoCapturedEvent ya da
+// PhotoCaptureFailedEvent izler; akis sunucusu cerceveyi buna gore acip
+// kapatir.
+struct PhotoCaptureStartedEvent {
+    int waypoint_index = -1;
+    std::string mission_id;
+};
+
 struct PhotoCapturedEvent {
     std::string path;
     int waypoint_index = -1;

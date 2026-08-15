@@ -42,6 +42,17 @@ struct CameraConfig {
     std::string extra_args;
 };
 
+// Cekilen fotograflarin ham JPEG olarak akitildigi TCP sunucusu.
+struct PhotoStreamConfig {
+    bool enabled = true;
+    int port = 14002;
+
+    // Veri cekmeyen bir istemci gonderim dongusunu sonsuza dek kilitlemesin.
+    int send_timeout_ms = 15000;
+
+    int max_clients = 4;
+};
+
 class ConfigManager {
 public:
     ConfigManager() = default;
@@ -100,13 +111,31 @@ public:
         if (config_json.contains("camera") && config_json["camera"].is_object()) {
             loadCameraConfig(config_json["camera"]);
         }
+
+        if (config_json.contains("photo_stream") && config_json["photo_stream"].is_object()) {
+            loadPhotoStreamConfig(config_json["photo_stream"]);
+        }
+
+        if (photo_stream.enabled && photo_stream.port == gcs_port) {
+            std::cerr << "ConfigManager: photo_stream.port (" << photo_stream.port
+                      << ") is the same as the GCS port; photo streaming disabled.\n";
+            photo_stream.enabled = false;
+        }
     }
     int gcs_port = 1410;
     std::string default_connection_url = "udp://:14540";
     VehicleType vehicle_type = VehicleType::QUADCOPTER;
     CameraConfig camera;
+    PhotoStreamConfig photo_stream;
 
 private:
+    void loadPhotoStreamConfig(const nlohmann::json& j) {
+        readBool(j, "enabled", photo_stream.enabled);
+        readInt(j, "port", photo_stream.port, 1, 65535);
+        readInt(j, "send_timeout_ms", photo_stream.send_timeout_ms, 1000, 120000);
+        readInt(j, "max_clients", photo_stream.max_clients, 1, 32);
+    }
+
     void loadCameraConfig(const nlohmann::json& j) {
         readBool(j, "enabled", camera.enabled);
         readString(j, "output_dir", camera.output_dir);

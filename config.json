@@ -15,5 +15,11 @@
         "startup_timeout_ms": 6000,
         "binary": "",
         "extra_args": ""
+    },
+    "photo_stream": {
+        "enabled": true,
+        "port": 14002,
+        "send_timeout_ms": 15000,
+        "max_clients": 4
     }
 }

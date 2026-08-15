@@ -14,6 +14,8 @@ void ApplicationManager::initialize() {
     this->missionHandler = std::make_unique<MissionHandler>(mavsdk, *bus);
     this->gcsParser = std::make_unique<GCSParser>(*bus);
     this->gcsMessageHandler = std::make_unique<GCSMessageHandler>(*bus);
+    this->photoStreamServer =
+        std::make_unique<PhotoStreamServer>(*bus, this->configManager->photo_stream);
     this->cameraManager = std::make_unique<CameraManager>(*bus, this->configManager->camera);
 
     // Baglanti islemi run() yerine burada yapilir: EventController constructor'da
@@ -47,6 +49,10 @@ void ApplicationManager::runGuarded(const char* threadName, const std::function<
 }
 
 void ApplicationManager::run() {
+    // Kameradan ONCE baslatilir: ilk cekim olayi yayinlanmadan once akis
+    // sunucusu abone olmus olmali, aksi halde ilk fotograf sessizce kaybolur.
+    runGuarded("photo-stream-start", [this]() { this->photoStreamServer->start(); });
+
     // Kamerayi hemen isit: ilk waypoint'e gelindiginde sensor coktan akiyor
     // ve 3A yakinsamis olur, cekim soguk baslatma yasamaz.
     runGuarded("camera-start", [this]() { this->cameraManager->start(); });
