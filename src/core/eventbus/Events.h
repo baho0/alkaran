@@ -164,6 +164,19 @@ struct GotoResultEvent {
     double absolute_altitude = 0.0; // araca gercekten gonderilen AMSL irtifa
 };
 
+// GCS'ten gelen yuk birakma istegi. drop_id yuk gozunu secer; hangi gozun
+// hangi GPIO pinine bagli oldugu config.json'daki drop.servos listesinden
+// gelir (varsayilan: 1 -> GPIO 20, 2 -> GPIO 21).
+struct DropRequestEvent {
+    int drop_id = 0;
+};
+
+struct DropResultEvent {
+    int drop_id = 0;
+    bool success = false;
+    std::string message;
+};
+
 // Waypoint'e ulasildiginda (veya GCS'ten manuel olarak) fotograf istegi.
 struct PhotoCaptureRequestEvent {
     int waypoint_index = -1; // -1 = manuel/GCS tetiklemesi

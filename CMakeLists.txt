@@ -41,6 +41,33 @@ else()
         "Etkinlestirmek icin: sudo apt install libexiv2-dev")
 endif()
 
+# Yuk birakma servolari icin GPIO kutuphanesi (zorunlu degil).
+# lgpio Pi 5 dahil tum modellerde calisir ve root gerektirmez (gpio grubu yeter);
+# pigpio yalnizca Pi 4 ve oncesinde calisir ve root ister. Ikisi de yoksa proje
+# derlenir ama "drop" komutu servoyu HAREKET ETTIRMEZ, hata dondurur.
+# Raspberry Pi OS: sudo apt install liblgpio-dev
+find_library(LGPIO_LIBRARY NAMES lgpio)
+find_path(LGPIO_INCLUDE_DIR NAMES lgpio.h)
+find_library(PIGPIO_LIBRARY NAMES pigpio)
+find_path(PIGPIO_INCLUDE_DIR NAMES pigpio.h)
+
+if(LGPIO_LIBRARY AND LGPIO_INCLUDE_DIR)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ALKARAN_HAVE_LGPIO)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${LGPIO_INCLUDE_DIR})
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${LGPIO_LIBRARY})
+    message(STATUS "lgpio bulundu - yuk birakma servolari etkin")
+elseif(PIGPIO_LIBRARY AND PIGPIO_INCLUDE_DIR)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ALKARAN_HAVE_PIGPIO)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${PIGPIO_INCLUDE_DIR})
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${PIGPIO_LIBRARY} rt)
+    message(STATUS "pigpio bulundu - yuk birakma servolari etkin "
+                   "(root gerekir, Raspberry Pi 5 desteklenmez)")
+else()
+    message(WARNING
+        "lgpio/pigpio bulunamadi - 'drop' komutu kabul edilir ama SERVO HAREKET ETMEZ. "
+        "Etkinlestirmek icin: sudo apt install liblgpio-dev")
+endif()
+
 find_package(Threads REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE Threads::Threads)
 

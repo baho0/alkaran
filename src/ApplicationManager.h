@@ -11,6 +11,7 @@
 #include "core/communication/gcs/GCSMessageHandler.h"
 #include "core/camera/CameraManager.h"
 #include "core/camera/PhotoStreamServer.h"
+#include "core/drop/DropManager.h"
 #include "core/config/ConfigManager.h"
 #include "core/eventbus/EventBus.h"
 #include "EventController.h"
@@ -44,6 +45,7 @@ private:
     // akis sunucusu kapanir.
     std::unique_ptr<PhotoStreamServer> photoStreamServer;
     std::unique_ptr<CameraManager> cameraManager;
+    std::unique_ptr<DropManager> dropManager;
     Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
     void initialize();
     void configure();

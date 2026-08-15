@@ -21,5 +21,30 @@
         "port": 14002,
         "send_timeout_ms": 15000,
         "max_clients": 4
+    },
+    "drop": {
+        "enabled": true,
+        "chip": 0,
+        "close_on_start": true,
+        "servos": [
+            {
+                "drop_id": 1,
+                "gpio": 20,
+                "closed_pulse_us": 1000,
+                "open_pulse_us": 2000,
+                "open_hold_ms": 5000,
+                "travel_ms": 1200,
+                "idle_after_move": true
+            },
+            {
+                "drop_id": 2,
+                "gpio": 21,
+                "closed_pulse_us": 1000,
+                "open_pulse_us": 2000,
+                "open_hold_ms": 5000,
+                "travel_ms": 1200,
+                "idle_after_move": true
+            }
+        ]
     }
 }

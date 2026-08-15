@@ -17,6 +17,7 @@ void ApplicationManager::initialize() {
     this->photoStreamServer =
         std::make_unique<PhotoStreamServer>(*bus, this->configManager->photo_stream);
     this->cameraManager = std::make_unique<CameraManager>(*bus, this->configManager->camera);
+    this->dropManager = std::make_unique<DropManager>(*bus, this->configManager->drop);
 
     // Baglanti islemi run() yerine burada yapilir: EventController constructor'da
     // olaylara abone oluyor, dolayisiyla ilk olay gelmeden once tum isaretciler
@@ -56,6 +57,10 @@ void ApplicationManager::run() {
     // Kamerayi hemen isit: ilk waypoint'e gelindiginde sensor coktan akiyor
     // ve 3A yakinsamis olur, cekim soguk baslatma yasamaz.
     runGuarded("camera-start", [this]() { this->cameraManager->start(); });
+
+    // GPIO'yu erken al: pin baska bir surec tarafindan tutuluyorsa bu ucusta
+    // hic birakma yapilamayacagi kalkistan once loglanmis olur.
+    runGuarded("drop-start", [this]() { this->dropManager->start(); });
 
     std::thread connectionThread([this]() {
         runGuarded("connection", [this]() {

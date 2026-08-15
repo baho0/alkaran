@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include "../../third_party/json.hpp"
 #include <fstream>
 #include <iostream>
@@ -51,6 +52,51 @@ struct PhotoStreamConfig {
     int send_timeout_ms = 15000;
 
     int max_clients = 4;
+};
+
+// Tek bir yuk birakma servosu.
+//
+// Darbe genislikleri gpiozero'daki AngularServo varsayilanlariyla ayni:
+// 1000 us = min aci (kapali), 2000 us = max aci (acik). Python tarafinda
+// dogrulanmis degerler oldugu icin ayni mekanik uclara denk gelir.
+struct ServoConfig {
+    int drop_id = 0;
+    int gpio = 0; // BCM numarasi
+
+    int closed_pulse_us = 1000; // yuk tutuluyor
+    int open_pulse_us = 2000;   // yuk birakildi
+
+    // Gozun acik kalacagi sure. Bu surenin sonunda servo kendiliginden kapali
+    // konuma doner, yani tek bir "drop" komutu tam bir ac-kapa dizisidir.
+    int open_hold_ms = 5000;
+
+    // Servonun bir uctan digerine gitmesi icin darbenin surdurulecegi sure.
+    // Kapanma hareketi icin kullanilir; erken kesilirse kapak yolun ortasinda
+    // kalir.
+    int travel_ms = 1200;
+
+    // travel_ms sonunda darbe kesilsin mi? Kesilirse servo bosa gecer: akim
+    // cekmez, isinmaz ve titremez - ucus boyunca surekli tutmasindan iyidir.
+    // Duzenek konumunu kendi basina koruyamiyorsa false yapin.
+    bool idle_after_move = true;
+};
+
+// Yuk birakma duzenegi.
+struct DropConfig {
+    bool enabled = true;
+
+    // /dev/gpiochipN. Pi 4 ve guncel Pi 5 cekirdeklerinde 0, eski Bookworm
+    // Pi 5 cekirdeklerinde 4. Acilamazsa digeri otomatik denenir.
+    int chip = 0;
+
+    // Acilista servolari kapali konuma surer; boylece yuk gozu her zaman
+    // bilinen bir durumda baslar.
+    bool close_on_start = true;
+
+    std::vector<ServoConfig> servos{
+        ServoConfig{1, 20},
+        ServoConfig{2, 21},
+    };
 };
 
 class ConfigManager {
@@ -116,6 +162,10 @@ public:
             loadPhotoStreamConfig(config_json["photo_stream"]);
         }
 
+        if (config_json.contains("drop") && config_json["drop"].is_object()) {
+            loadDropConfig(config_json["drop"]);
+        }
+
         if (photo_stream.enabled && photo_stream.port == gcs_port) {
             std::cerr << "ConfigManager: photo_stream.port (" << photo_stream.port
                       << ") is the same as the GCS port; photo streaming disabled.\n";
@@ -127,26 +177,100 @@ public:
     VehicleType vehicle_type = VehicleType::QUADCOPTER;
     CameraConfig camera;
     PhotoStreamConfig photo_stream;
+    DropConfig drop;
 
 private:
     void loadPhotoStreamConfig(const nlohmann::json& j) {
         readBool(j, "enabled", photo_stream.enabled);
-        readInt(j, "port", photo_stream.port, 1, 65535);
-        readInt(j, "send_timeout_ms", photo_stream.send_timeout_ms, 1000, 120000);
-        readInt(j, "max_clients", photo_stream.max_clients, 1, 32);
+        readInt(j, "photo_stream", "port", photo_stream.port, 1, 65535);
+        readInt(j, "photo_stream", "send_timeout_ms", photo_stream.send_timeout_ms, 1000, 120000);
+        readInt(j, "photo_stream", "max_clients", photo_stream.max_clients, 1, 32);
+    }
+
+    // Servo listesi tamamen degistirilir, birlestirilime yapilmaz: kismen gecerli
+    // bir liste yuzunden yanlis pine darbe gonderilmesindense varsayilanlara
+    // donmek daha guvenli.
+    void loadDropConfig(const nlohmann::json& j) {
+        readBool(j, "enabled", drop.enabled);
+        readBool(j, "close_on_start", drop.close_on_start);
+        readInt(j, "drop", "chip", drop.chip, 0, 16);
+
+        if (!j.contains("servos")) {
+            return;
+        }
+        if (!j["servos"].is_array()) {
+            std::cerr << "ConfigManager: drop.servos is not an array, keeping defaults.\n";
+            return;
+        }
+
+        std::vector<ServoConfig> servos;
+        for (const auto& item : j["servos"]) {
+            if (!item.is_object()) {
+                std::cerr << "ConfigManager: drop.servos entry is not an object, skipping.\n";
+                continue;
+            }
+            if (!item.contains("drop_id") || !item["drop_id"].is_number_integer() ||
+                !item.contains("gpio") || !item["gpio"].is_number_integer()) {
+                std::cerr << "ConfigManager: drop.servos entry missing integer 'drop_id'/'gpio', "
+                             "skipping.\n";
+                continue;
+            }
+
+            ServoConfig servo;
+            servo.drop_id = item["drop_id"].get<int>();
+            servo.gpio = item["gpio"].get<int>();
+            if (servo.drop_id <= 0 || servo.gpio < 0 || servo.gpio > 53) {
+                std::cerr << "ConfigManager: drop.servos entry has out-of-range drop_id ("
+                          << servo.drop_id << ") or gpio (" << servo.gpio << "), skipping.\n";
+                continue;
+            }
+
+            readInt(item, "drop.servos", "closed_pulse_us", servo.closed_pulse_us, 500, 2500);
+            readInt(item, "drop.servos", "open_pulse_us", servo.open_pulse_us, 500, 2500);
+            readInt(item, "drop.servos", "open_hold_ms", servo.open_hold_ms, 100, 60000);
+            readInt(item, "drop.servos", "travel_ms", servo.travel_ms, 50, 10000);
+            readBool(item, "idle_after_move", servo.idle_after_move);
+
+            // Ayni drop_id iki kez tanimlanirsa hangi pinin surulecegi belirsiz
+            // olurdu; ayni pin iki drop_id'ye baglanirsa bir goz digerini acardi.
+            bool duplicate = false;
+            for (const auto& existing : servos) {
+                if (existing.drop_id == servo.drop_id) {
+                    std::cerr << "ConfigManager: duplicate drop.servos drop_id " << servo.drop_id
+                              << ", skipping.\n";
+                    duplicate = true;
+                } else if (existing.gpio == servo.gpio) {
+                    std::cerr << "ConfigManager: drop.servos gpio " << servo.gpio
+                              << " is already used by drop_id " << existing.drop_id
+                              << ", skipping.\n";
+                    duplicate = true;
+                }
+            }
+            if (duplicate) {
+                continue;
+            }
+
+            servos.push_back(servo);
+        }
+
+        if (servos.empty()) {
+            std::cerr << "ConfigManager: drop.servos has no valid entry, keeping defaults.\n";
+            return;
+        }
+        drop.servos = servos;
     }
 
     void loadCameraConfig(const nlohmann::json& j) {
         readBool(j, "enabled", camera.enabled);
         readString(j, "output_dir", camera.output_dir);
-        readInt(j, "width", camera.width, 64, 20000);
-        readInt(j, "height", camera.height, 64, 20000);
-        readInt(j, "quality", camera.quality, 1, 100);
+        readInt(j, "camera", "width", camera.width, 64, 20000);
+        readInt(j, "camera", "height", camera.height, 64, 20000);
+        readInt(j, "camera", "quality", camera.quality, 1, 100);
         readString(j, "autofocus_mode", camera.autofocus_mode);
         readFloat(j, "lens_position", camera.lens_position);
         readBool(j, "full_res_preview", camera.full_res_preview);
-        readInt(j, "capture_timeout_ms", camera.capture_timeout_ms, 500, 120000);
-        readInt(j, "startup_timeout_ms", camera.startup_timeout_ms, 500, 120000);
+        readInt(j, "camera", "capture_timeout_ms", camera.capture_timeout_ms, 500, 120000);
+        readInt(j, "camera", "startup_timeout_ms", camera.startup_timeout_ms, 500, 120000);
         readString(j, "binary", camera.binary);
         readString(j, "extra_args", camera.extra_args);
 
@@ -170,13 +294,14 @@ private:
         }
     }
 
-    static void readInt(const nlohmann::json& j, const char* key, int& out, int min, int max) {
+    static void readInt(const nlohmann::json& j, const char* section, const char* key, int& out,
+                        int min, int max) {
         if (!j.contains(key) || !j[key].is_number_integer()) {
             return;
         }
         const int value = j[key].get<int>();
         if (value < min || value > max) {
-            std::cerr << "ConfigManager: camera." << key << " out of range (" << value
+            std::cerr << "ConfigManager: " << section << "." << key << " out of range (" << value
                       << "), keeping " << out << ".\n";
             return;
         }

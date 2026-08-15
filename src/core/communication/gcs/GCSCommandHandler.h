@@ -218,6 +218,20 @@ class GCSCommandHandler {
                           << (request.altitude_is_relative ? "relative" : "AMSL") << ")\n";
                 bus.publish(request);
             }},
+            {"drop", [this](const nlohmann::json& cmd){
+                double drop_id = 0.0;
+                if (!readNumber(cmd, "drop_id", drop_id)) {
+                    std::cerr << "GCSCommandHandler: Drop command missing or invalid 'drop_id' field (must be a number).\n";
+                    return;
+                }
+
+                DropRequestEvent request;
+                request.drop_id = static_cast<int>(drop_id);
+
+                std::cout << "GCSCommandHandler: Processing drop command for drop_id "
+                          << request.drop_id << "\n";
+                bus.publish(request);
+            }},
             {"take_photo", [this](const nlohmann::json& cmd){
                 // Gorev disinda, yerde kamera testi icin manuel tetikleme.
                 std::string mission_id;
