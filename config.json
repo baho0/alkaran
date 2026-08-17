@@ -1,20 +1,20 @@
 {
     "port": 1410,
-    "connection_url": "udp://:14540",
+    "connection_url": "serial:///dev/ttyAMA0:115200",
     "vehicle_type": "QUADCOPTER",
     "camera": {
         "enabled": true,
         "output_dir": "photos",
-        "width": 4608,
-        "height": 2592,
+        "width": 3280,
+        "height": 2464,
         "quality": 93,
         "autofocus_mode": "manual",
-        "lens_position": 0.0,
+        "lens_position": 1.0,
         "full_res_preview": false,
         "capture_timeout_ms": 8000,
         "startup_timeout_ms": 6000,
         "binary": "",
-        "extra_args": ""
+        "extra_args": "--ev -1"
     },
     "photo_stream": {
         "enabled": true,
