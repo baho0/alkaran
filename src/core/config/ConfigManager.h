@@ -136,9 +136,12 @@ struct DropConfig {
     // Pi 5 cekirdeklerinde 4. Acilamazsa digeri otomatik denenir.
     int chip = 0;
 
-    // Acilista servolari kapali konuma surer; boylece yuk gozu her zaman
-    // bilinen bir durumda baslar.
-    bool close_on_start = true;
+    // Acilista servolari kapali konuma surer. Varsayilan kapali: aksi halde
+    // yazilim her acildiginda servolar kendiliginden hareket eder. Servolar
+    // yalnizca drop komutu geldiginde calismali; goz zaten kapali baslatiliyorsa
+    // bu harekete gerek yok. Duzenek acilista bilinmeyen bir konumda kalabiliyorsa
+    // true yapin.
+    bool close_on_start = false;
 
     std::vector<ServoConfig> servos{
         ServoConfig{1, 20},
