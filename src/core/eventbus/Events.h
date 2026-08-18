@@ -9,6 +9,8 @@
 struct PositionEvent {
     double latitude = 0.0;
     double longitude = 0.0;
+    // AMSL yalnizca dahili cevrimler icindir (goto_location AMSL ister).
+    // GCS'e ve fotograf etiketlerine goreli irtifa gider.
     double altitude = 0.0;          // AMSL (deniz seviyesinden)
     double relative_altitude = 0.0; // kalkis noktasina gore
 };
@@ -198,7 +200,7 @@ struct PhotoCapturedEvent {
     std::string mission_id;
     double latitude = 0.0;
     double longitude = 0.0;
-    double altitude = 0.0;
+    double altitude = 0.0;  // goreli irtifa (kalkis noktasina gore)
     bool geotagged = false; // GPS EXIF gomulebildi mi
 };
 

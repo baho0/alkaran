@@ -11,7 +11,8 @@ struct TelemetryData
 {
     double latitude = 0.0;
     double longitude = 0.0;
-    double altitude = 0.0;
+    // Kalkis noktasina gore (goreli) irtifa - GCS bu degeri gosterir.
+    double relative_altitude = 0.0;
     double battery = 0.0;
     std::string status = "UNKNOWN";
     double yaw = 0.0;
@@ -88,7 +89,7 @@ private:
         // Telemetry
         messageJson["telemetry"]["lat"] = telemetryData.latitude;
         messageJson["telemetry"]["lon"] = telemetryData.longitude;
-        messageJson["telemetry"]["alt"] = telemetryData.altitude;
+        messageJson["telemetry"]["alt"] = telemetryData.relative_altitude;
         messageJson["telemetry"]["battery"] = telemetryData.battery;
         messageJson["telemetry"]["speed"] = telemetryData.speed;
         messageJson["telemetry"]["status"] = telemetryData.status;

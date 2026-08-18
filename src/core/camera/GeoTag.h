@@ -8,7 +8,9 @@ struct GeoTag {
     bool valid = false;        // gecerli bir GPS fix'i var mi
     double latitude = 0.0;     // derece, WGS-84
     double longitude = 0.0;    // derece, WGS-84
-    double altitude_m = 0.0;   // deniz seviyesinden (AMSL)
+    // Kalkis noktasina gore (goreli) irtifa; AMSL degil. EXIF'te
+    // GPSAltitude alanina bu deger yazilir (bkz. GeoTag.cpp).
+    double relative_altitude_m = 0.0;
     double yaw_deg = 0.0;      // gercek kuzeye gore burun yonu
     bool yaw_valid = false;
     int num_satellites = 0;

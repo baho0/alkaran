@@ -35,8 +35,9 @@ public:
             try {
                 this->telemetry = std::make_unique<mavsdk::Telemetry>(systems.front());
                 telemetry->subscribe_position([this](mavsdk::Telemetry::Position position) {
-                    // Goreli irtifa da tasiniyor: "goto" komutu goreli irtifayi
-                    // AMSL'e cevirmek icin (AMSL - goreli) referansina ihtiyac duyar.
+                    // Iki irtifa da tasiniyor: disari (GCS, fotograf EXIF) goreli
+                    // irtifa verilir; AMSL ise "goto" komutunun goreli irtifayi
+                    // AMSL'e cevirmesi icin gereken (AMSL - goreli) referansidir.
                     bus.publish(PositionEvent{
                         position.latitude_deg,
                         position.longitude_deg,

@@ -162,7 +162,8 @@ void CameraManager::subscribeTelemetry() {
         std::lock_guard<std::mutex> lock(_geo_mutex);
         _geo.latitude = event.latitude;
         _geo.longitude = event.longitude;
-        _geo.altitude_m = event.altitude;
+        // Fotograf etiketinde ve GCS'e giden mesajlarda goreli irtifa kullanilir.
+        _geo.relative_altitude_m = event.relative_altitude;
         _have_position = true;
     });
 
@@ -594,7 +595,7 @@ void CameraManager::processRequest(const CaptureRequest& request) {
     event.mission_id = request.mission_id;
     event.latitude = tag.latitude;
     event.longitude = tag.longitude;
-    event.altitude = tag.altitude_m;
+    event.altitude = tag.relative_altitude_m;
     event.geotagged = geotagged;
     _bus.publish(event);
 }

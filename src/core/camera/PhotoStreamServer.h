@@ -65,7 +65,7 @@ private:
         std::string mission_id;
         double latitude = 0.0;
         double longitude = 0.0;
-        double altitude = 0.0;
+        double altitude = 0.0;  // goreli irtifa (kalkis noktasina gore)
         bool geotagged = false;
         std::string reason; // Error
     };

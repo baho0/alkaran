@@ -80,9 +80,10 @@ bool writeGpsExif(const std::string& path, const GeoTag& tag, std::string& error
         exif["Exif.GPSInfo.GPSLongitudeRef"] = (tag.longitude < 0.0) ? "W" : "E";
         exif["Exif.GPSInfo.GPSLongitude"] = toRationalDMS(tag.longitude);
 
-        // AltitudeRef: 0 = deniz seviyesi ustu, 1 = alti (deger daima pozitif).
-        exif["Exif.GPSInfo.GPSAltitudeRef"] = (tag.altitude_m < 0.0) ? "1" : "0";
-        exif["Exif.GPSInfo.GPSAltitude"] = toRational(std::fabs(tag.altitude_m), 1000);
+        // Yazilan deger kalkis noktasina gore goreli irtifadir (AMSL degil).
+        // AltitudeRef: 0 = referansin ustu, 1 = altinda (deger daima pozitif).
+        exif["Exif.GPSInfo.GPSAltitudeRef"] = (tag.relative_altitude_m < 0.0) ? "1" : "0";
+        exif["Exif.GPSInfo.GPSAltitude"] = toRational(std::fabs(tag.relative_altitude_m), 1000);
 
         if (tag.yaw_valid) {
             double heading = std::fmod(tag.yaw_deg, 360.0);
