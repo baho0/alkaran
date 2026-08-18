@@ -4,6 +4,7 @@
     "vehicle_type": "QUADCOPTER",
     "camera": {
         "enabled": true,
+        "type": "csi",
         "output_dir": "photos",
         "width": 3280,
         "height": 2464,
@@ -14,7 +15,16 @@
         "capture_timeout_ms": 8000,
         "startup_timeout_ms": 6000,
         "binary": "",
-        "extra_args": "--ev -1"
+        "extra_args": "--ev -1",
+        "usb": {
+            "device": "",
+            "width": 1920,
+            "height": 1080,
+            "format": "auto",
+            "fps": 30,
+            "buffer_count": 4,
+            "warmup_ms": 1500
+        }
     },
     "photo_stream": {
         "enabled": true,

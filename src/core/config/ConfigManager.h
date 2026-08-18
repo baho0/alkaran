@@ -12,9 +12,54 @@ enum class VehicleType {
     VTOL
 };
 
-// Raspberry Pi Camera Module 3 Wide (IMX708) ayarlari.
+// Hangi kamera donanimi kullanilacak.
+//   CSI - Raspberry Pi seridi kamera (rpicam-still/libcamera-still ile).
+//   USB - UVC uyumlu USB kamera (dogrudan V4L2 ile).
+// Ikisi de ayni fotograf akisini besler ve ikisinde de cekilen fotografa GPS
+// EXIF gomulur; fark yalnizca karenin nereden geldigidir.
+enum class CameraType {
+    CSI,
+    USB
+};
+
+// UVC uyumlu USB kamera ayarlari (yalnizca camera.type == "usb" iken kullanilir).
+struct UsbCameraConfig {
+    // Bos birakilirsa /dev/video* taranir ve USB veriyoluna bagli ilk
+    // goruntu yakalama cihazi secilir. Pi'de seritli kamera da bir
+    // /dev/video* dugumu olusturdugu icin USB olanlar oncelenir.
+    std::string device;
+
+    // USB kameralar CSI sensoru kadar buyuk kare vermez; bu yuzden cozunurluk
+    // camera.width/height'tan AYRIDIR. Surucu desteklemiyorsa en yakin
+    // cozunurluge kirpilir ve gercek deger loglanir.
+    int width = 1920;
+    int height = 1080;
+
+    // auto | MJPG | YUYV
+    // auto: once MJPG denenir (kamera JPEG'i kendi uretir - CPU'ya en ucuzu),
+    // olmazsa YUYV'ye dusulur ve kare libjpeg ile sikistirilir.
+    std::string format = "auto";
+
+    int fps = 30;
+
+    // Surucudan istenen kare tamponu sayisi. Az olursa yakalama dongusu kare
+    // kacirir, cok olursa cekim aninda elde daha eski bir kare kalabilir.
+    int buffer_count = 4;
+
+    // Cihaz acildiktan sonra pozlama/beyaz dengesinin oturmasi icin beklenen
+    // sure. UVC kameralarda 3A kamera icinde calisir; akis basladiktan sonraki
+    // ilk kareler karanlik/yesil gelebilir.
+    int warmup_ms = 1500;
+};
+
+// Kamera ayarlari. Olculer/otofokus alanlari CSI (IMX708) icindir; USB kamera
+// kendi alt bolumunu kullanir.
 struct CameraConfig {
     bool enabled = true;
+
+    // "csi" ya da "usb".
+    CameraType type = CameraType::CSI;
+
     std::string output_dir = "photos";
 
     // IMX708 tam cozunurluk. Varsayilan olarak tam kare cekilir.
@@ -41,6 +86,8 @@ struct CameraConfig {
 
     // rpicam-still'e aynen eklenecek ekstra argumanlar (bosluklarla ayrilmis).
     std::string extra_args;
+
+    UsbCameraConfig usb;
 };
 
 // Cekilen fotograflarin ham JPEG olarak akitildigi TCP sunucusu.
@@ -262,6 +309,19 @@ private:
 
     void loadCameraConfig(const nlohmann::json& j) {
         readBool(j, "enabled", camera.enabled);
+
+        if (j.contains("type") && j["type"].is_string()) {
+            std::string type_str = j["type"].get<std::string>();
+            if (type_str == "csi") {
+                camera.type = CameraType::CSI;
+            } else if (type_str == "usb") {
+                camera.type = CameraType::USB;
+            } else {
+                std::cerr << "ConfigManager: Unknown camera.type '" << type_str
+                          << "' (expected 'csi' or 'usb'), keeping 'csi'.\n";
+            }
+        }
+
         readString(j, "output_dir", camera.output_dir);
         readInt(j, "camera", "width", camera.width, 64, 20000);
         readInt(j, "camera", "height", camera.height, 64, 20000);
@@ -279,6 +339,31 @@ private:
             std::cerr << "ConfigManager: Unknown camera.autofocus_mode '" << camera.autofocus_mode
                       << "', falling back to 'manual'.\n";
             camera.autofocus_mode = "manual";
+        }
+
+        if (j.contains("usb")) {
+            if (j["usb"].is_object()) {
+                loadUsbCameraConfig(j["usb"]);
+            } else {
+                std::cerr << "ConfigManager: camera.usb is not an object, keeping defaults.\n";
+            }
+        }
+    }
+
+    void loadUsbCameraConfig(const nlohmann::json& j) {
+        readString(j, "device", camera.usb.device);
+        readInt(j, "camera.usb", "width", camera.usb.width, 64, 20000);
+        readInt(j, "camera.usb", "height", camera.usb.height, 64, 20000);
+        readString(j, "format", camera.usb.format);
+        readInt(j, "camera.usb", "fps", camera.usb.fps, 1, 240);
+        readInt(j, "camera.usb", "buffer_count", camera.usb.buffer_count, 2, 32);
+        readInt(j, "camera.usb", "warmup_ms", camera.usb.warmup_ms, 0, 30000);
+
+        if (camera.usb.format != "auto" && camera.usb.format != "MJPG" &&
+            camera.usb.format != "YUYV") {
+            std::cerr << "ConfigManager: Unknown camera.usb.format '" << camera.usb.format
+                      << "' (expected 'auto', 'MJPG' or 'YUYV'), falling back to 'auto'.\n";
+            camera.usb.format = "auto";
         }
     }
 

@@ -41,6 +41,23 @@ else()
         "Etkinlestirmek icin: sudo apt install libexiv2-dev")
 endif()
 
+# USB (UVC) kameradan gelen ham YUYV karelerini JPEG'e cevirmek icin libjpeg
+# (zorunlu degil). Kamera MJPEG verebiliyorsa - cogu USB kamera verir - kare
+# zaten JPEG gelir ve bu kutuphaneye hic dokunulmaz. Yalnizca YUYV'ye dusuldugu
+# durumda gerekir; yoksa camera.type "usb" iken YUYV-only bir kamera calismaz.
+# Raspberry Pi OS: sudo apt install libjpeg-dev
+find_package(JPEG QUIET)
+if(JPEG_FOUND)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ALKARAN_HAVE_JPEG)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${JPEG_INCLUDE_DIRS})
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${JPEG_LIBRARIES})
+    message(STATUS "libjpeg bulundu - YUYV veren USB kameralar da desteklenir")
+else()
+    message(WARNING
+        "libjpeg bulunamadi - USB kamera yalnizca MJPEG verebiliyorsa calisir, "
+        "YUYV-only kameralar desteklenmez. Etkinlestirmek icin: sudo apt install libjpeg-dev")
+endif()
+
 # Yuk birakma servolari icin GPIO kutuphanesi (zorunlu degil).
 # lgpio Pi 5 dahil tum modellerde calisir ve root gerektirmez (gpio grubu yeter);
 # pigpio yalnizca Pi 4 ve oncesinde calisir ve root ister. Ikisi de yoksa proje
