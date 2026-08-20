@@ -16,6 +16,7 @@
 #include <vector>
 #include <atomic>
 #include <exception>
+#include <unordered_set>
 #include <sstream>
 
 class MissionHandler {
@@ -65,6 +66,8 @@ public:
         {
             std::lock_guard<std::mutex> lock(missionsMutex);
             currentRunningMissionId = missionId;
+            // Yeni kosu: onceki gorevden kalan "cekildi" isaretlerini temizle.
+            photographedWaypoints.clear();
         }
         lastProgressIndex = -1;
 
@@ -303,7 +306,7 @@ private:
     }
 
     void handleProgress(int current, bool byRawSeq) {
-        // Mukerrer tetiklemeyi ele (ayni current birden cok kez bildirilebilir).
+        // Ucuz kisa devre: ayni current pes pese birden cok kez bildirilebilir.
         if (current < 0 || current == lastProgressIndex) {
             return;
         }
@@ -319,7 +322,28 @@ private:
         if (!findWaypoint(reached, byRawSeq, wp) || !wp.take_photo) {
             return;
         }
+
+        // ASIL mukerrer korumasi burada: her waypoint icin gorev kosusu boyunca
+        // en fazla bir fotograf. lastProgressIndex tek basina YETMEZ, cunku
+        // ilerleme degeri GERI gidebilir ve sonra tekrar ilerleyebilir:
+        //   MISSION_ITEM_REACHED N -> current=N+1   (N icin cekildi)
+        //   gec/sirasiz MISSION_CURRENT seq=N-1 -> current=N-1  (N-2 tekrar!)
+        //   MISSION_CURRENT seq=N+1 -> current=N+1  (N tekrar!)
+        // Telemetri linki paketleri geciktirdiginde/sirasini bozdugunda tek bir
+        // eski MISSION_CURRENT iki mukerrer cekime yol aciyordu.
+        if (!markPhotographed(reached)) {
+            std::cout << "MissionHandler: Waypoint " << reached
+                      << " icin fotograf zaten cekilmisti, mukerrer istek yok sayildi.\n";
+            return;
+        }
         capturePhoto(reached);
+    }
+
+    // Waypoint'i "fotografi cekildi" olarak isaretler; ilk kez isaretlendiyse
+    // true, daha once cekildiyse false doner.
+    bool markPhotographed(int reached) {
+        std::lock_guard<std::mutex> lock(missionsMutex);
+        return photographedWaypoints.insert(reached).second;
     }
 
     bool findWaypoint(int reached, bool byRawSeq, Waypoint& out) {
@@ -372,6 +396,8 @@ private:
     // Fotograf cekme aksiyonu takibi: calismakta olan gorev ve son islenen
     // ilerleme indeksi (ayni waypoint icin mukerrer tetiklemeyi onlemek icin).
     std::string currentRunningMissionId; // missionsMutex ile korunur
+    // Bu kosuda fotografi cekilmis waypoint'ler (missionsMutex ile korunur).
+    std::unordered_set<int> photographedWaypoints;
     std::atomic<int> lastProgressIndex{-1};
     // Calisan gorev raw mi: hangi ilerleme geri cagrisinin gecerli oldugunu
     // belirler (iki plugin de MISSION_CURRENT dinliyor).
