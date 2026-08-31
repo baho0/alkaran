@@ -15,9 +15,9 @@
 
 class GCSParser {
 public:
-    GCSParser(EventBus& bus) : bus(bus) {
+    GCSParser(EventBus& bus, const MissionConfig& missionConfig) : bus(bus) {
         this->commandHandler = std::make_unique<GCSCommandHandler>(bus);
-        this->missionHandler = std::make_unique<GCSMissionHandler>(bus);
+        this->missionHandler = std::make_unique<GCSMissionHandler>(bus, missionConfig);
         this->rawMissionHandler = std::make_unique<GCSRawMissionHandler>(bus);
         this->configHandler = std::make_unique<GCSConfigHandler>(bus);
     }

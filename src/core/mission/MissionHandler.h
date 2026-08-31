@@ -6,6 +6,7 @@
 #include <string>
 #include "../eventbus/EventBus.h"
 #include "../eventbus/Events.h"
+#include "../config/ConfigManager.h"
 #include <mavsdk/mavsdk.hpp>
 #include <mavsdk/plugins/action/action.hpp>
 #include <mavsdk/plugins/mission/mission.hpp>
@@ -17,12 +18,14 @@
 #include <atomic>
 #include <exception>
 #include <unordered_set>
+#include <cmath>
 #include <sstream>
 
 class MissionHandler {
 public:
     // Init listesi uye bildirim sirasiyla ayni olmali (-Wreorder).
-    MissionHandler(mavsdk::Mavsdk& mavsdk, EventBus& bus) : bus(bus), mavsdk(mavsdk) {}
+    MissionHandler(mavsdk::Mavsdk& mavsdk, EventBus& bus, const MissionConfig& config)
+        : bus(bus), config(config), mavsdk(mavsdk) {}
     ~MissionHandler() = default;
 
     // missions haritasi GCS thread'inden (addMission) ve MAVSDK ilerleme
@@ -145,6 +148,7 @@ public:
             }
             std::cout << "MissionHandler: Uploading raw mission '" << missionId << "'\n";
             auto rawItems = convertToRawMissionItems(items);
+            logRawItems(rawItems);
             auto result = missionRaw->upload_mission(rawItems);
             const bool ok = (result == mavsdk::MissionRaw::Result::Success);
             if (ok) {
@@ -161,6 +165,7 @@ public:
             }
             std::cout << "MissionHandler: Uploading standard mission '" << missionId << "'\n";
             currentMissionPlan = convertToMissionPlan(items);
+            logMissionItems(currentMissionPlan);
             auto result = mission->upload_mission(currentMissionPlan);
             const bool ok = (result == mavsdk::Mission::Result::Success);
             if (ok) {
@@ -199,6 +204,115 @@ public:
             mission.reset();
             missionRaw.reset();
         }
+    }
+
+
+    // --- Teshis ciktilari (public: bagimsiz olarak test edilebilsinler) ---
+    // Yuklenen ogeleri oldugu gibi bas. Waypoint'te yavaslama sikayetlerinde
+    // suclu neredeyse her zaman bu satirlarda gorunur:
+    //   * param1 (hold) > 0        -> arac waypoint'te bekliyor
+    //   * param4 (yaw) NaN degil   -> arac waypoint'te o yone donuyor
+    //   * DO_CHANGE_SPEED / speed  -> hiz gercekten degistiriliyor
+    //   * autocontinue 0           -> gorev o ogede duruyor
+    static void logRawItems(const std::vector<mavsdk::MissionRaw::MissionItem>& items) {
+        std::cout << "MissionHandler: --- yuklenecek RAW ogeler (" << items.size() << ") ---\n";
+        for (const auto& it : items) {
+            std::cout << "  seq=" << it.seq << " cmd=" << it.command << " frame=" << int(it.frame)
+                      << " cur=" << int(it.current) << " autocont=" << int(it.autocontinue)
+                      << " p1(hold)=" << it.param1 << " p2(acc)=" << it.param2
+                      << " p3=" << it.param3 << " p4(yaw)=" << it.param4
+                      << " x=" << it.x << " y=" << it.y << " z=" << it.z << "\n";
+        }
+    }
+
+    // Yuklenen ogeleri ve HER WAYPOINT ICIN PX4'un izin verecegi en yuksek
+    // gecis hizini basar. "Waypoint'te yavasliyor" sikayetinin cevabi bu
+    // tablodadir: v_max, istenen hizin altindaysa arac orada yavaslamak
+    // ZORUNDADIR - sebep gorevin geometrisi ve kabul yaricapidir, kod degil.
+    void logMissionItems(const mavsdk::Mission::MissionPlan& plan) const {
+        const auto& items = plan.mission_items;
+        std::cout << "MissionHandler: --- yuklenecek ogeler (" << items.size() << ") ---\n";
+
+        float carriedSpeed = std::numeric_limits<float>::quiet_NaN();
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const auto& it = items[i];
+            if (std::isfinite(it.speed_m_s)) {
+                carriedSpeed = it.speed_m_s;
+            }
+            std::cout << "  #" << i << " lat=" << it.latitude_deg << " lon=" << it.longitude_deg
+                      << " alt=" << it.relative_altitude_m
+                      << " fly_through=" << (it.is_fly_through ? "true" : "false")
+                      << " speed=" << it.speed_m_s << " acc_rad=" << it.acceptance_radius_m
+                      << " yaw=" << it.yaw_deg << " loiter=" << it.loiter_time_s
+                      << " cam=" << it.camera_action;
+
+            float legIn = 0.0f, legOut = 0.0f, turnDeg = 0.0f;
+            if (cornerGeometry(items, i, legIn, legOut, turnDeg)) {
+                const float vmax = cornerSpeedLimit(turnDeg, it.acceptance_radius_m);
+                std::cout << "  | bacak " << legIn << "->" << legOut << " m, sapma " << turnDeg
+                          << " derece, PX4 max gecis hizi " << vmax << " m/s";
+                if (std::isfinite(carriedSpeed) && vmax < carriedSpeed) {
+                    std::cout << "  <<< " << carriedSpeed << " m/s ISTENDI, BURADA YAVASLAR";
+                }
+            }
+            std::cout << "\n";
+        }
+        std::cout << "MissionHandler: v_max = sqrt(MPC_ACC_HOR(" << config.horizontal_accel_m_s2
+                  << ") * kabul_yaricapi * tan(sapma_acisi_tumleyeni / 2)). Yavaslamayi azaltmak "
+                     "icin: config.json'da mission.acceptance_radius_m'yi buyut, aracta "
+                     "MPC_ACC_HOR'u yukselt ya da GCS'te waypoint'leri seyrelt.\n";
+    }
+
+    // Waypoint i'nin oncesindeki/sonrasindaki bacak uzunluklari ve rotadaki
+    // sapma acisi (0 derece = dumduz devam, 90 derece = dik donus).
+    static bool cornerGeometry(const std::vector<mavsdk::Mission::MissionItem>& items,
+                               std::size_t i, float& legIn, float& legOut, float& turnDeg) {
+        if (i == 0 || i + 1 >= items.size()) {
+            return false;
+        }
+        const auto& a = items[i - 1];
+        const auto& b = items[i];
+        const auto& c = items[i + 1];
+        if (!std::isfinite(a.latitude_deg) || !std::isfinite(b.latitude_deg) ||
+            !std::isfinite(c.latitude_deg)) {
+            return false;
+        }
+
+        // Duz-yeryuzu yaklasimi; birkac yuz metrelik bacaklarda hatasi ihmal
+        // edilebilir ve bize sadece aci/uzunluk lazim.
+        constexpr double kMetersPerDeg = 111320.0;
+        const double scale = std::cos(b.latitude_deg * M_PI / 180.0) * kMetersPerDeg;
+        const double ax = (a.longitude_deg - b.longitude_deg) * scale;
+        const double ay = (a.latitude_deg - b.latitude_deg) * kMetersPerDeg;
+        const double cx = (c.longitude_deg - b.longitude_deg) * scale;
+        const double cy = (c.latitude_deg - b.latitude_deg) * kMetersPerDeg;
+
+        legIn = static_cast<float>(std::hypot(ax, ay));
+        legOut = static_cast<float>(std::hypot(cx, cy));
+        if (legIn <= 0.01f || legOut <= 0.01f) {
+            return false;
+        }
+
+        // Gelen yon = b - a = -(a - b); giden yon = c - b.
+        const double dot = (-ax) * cx + (-ay) * cy;
+        double cosTurn = dot / (double(legIn) * double(legOut));
+        cosTurn = std::max(-1.0, std::min(1.0, cosTurn));
+        turnDeg = static_cast<float>(std::acos(cosTurn) * 180.0 / M_PI);
+        return true;
+    }
+
+    // PX4'un FlightTaskAutoLineSmoothVel'de kullandigi sinir:
+    //   v_max = sqrt(MPC_ACC_HOR * r * tan(alpha / 2)),  alpha = 180 - sapma.
+    float cornerSpeedLimit(float turnDeg, float acceptanceRadius) const {
+        const float radius = std::isfinite(acceptanceRadius) && acceptanceRadius > 0.0f
+                                 ? acceptanceRadius
+                                 : 3.0f; // MAVSDK'nin fly-through varsayilani
+        const double alpha = (180.0 - double(turnDeg)) * M_PI / 180.0;
+        const double t = std::tan(alpha / 2.0);
+        if (!(t > 0.0)) {
+            return 0.0f;
+        }
+        return static_cast<float>(std::sqrt(double(config.horizontal_accel_m_s2) * radius * t));
     }
 
 
@@ -389,6 +503,7 @@ private:
     }
 
     mavsdk::Mission::MissionPlan currentMissionPlan;
+    MissionConfig config;
     mavsdk::Mavsdk& mavsdk;
     std::unique_ptr<mavsdk::Mission> mission;
     std::unique_ptr<mavsdk::MissionRaw> missionRaw;

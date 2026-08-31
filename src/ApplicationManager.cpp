@@ -11,8 +11,9 @@ void ApplicationManager::initialize() {
     this->telemetryManager = std::make_unique<TelemetryManager>(mavsdk, *bus);
     this->eventController = std::make_unique<EventController>(*bus, mavsdk);
     this->gcsConnectionManager = std::make_unique<GCSConnectionManager>(this->configManager->gcs_port, *bus);
-    this->missionHandler = std::make_unique<MissionHandler>(mavsdk, *bus);
-    this->gcsParser = std::make_unique<GCSParser>(*bus);
+    this->missionHandler =
+        std::make_unique<MissionHandler>(mavsdk, *bus, this->configManager->mission);
+    this->gcsParser = std::make_unique<GCSParser>(*bus, this->configManager->mission);
     this->gcsMessageHandler = std::make_unique<GCSMessageHandler>(*bus);
     this->photoStreamServer =
         std::make_unique<PhotoStreamServer>(*bus, this->configManager->photo_stream);

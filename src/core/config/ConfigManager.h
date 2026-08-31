@@ -149,6 +149,31 @@ struct DropConfig {
     };
 };
 
+// Gorev yuklemesinde kullanilan varsayilanlar.
+struct MissionConfig {
+    // Waypoint kabul yaricapi (MAV_CMD_NAV_WAYPOINT param2).
+    //
+    // PX4 cok rotorluda bir waypoint'ten gecerken tasinabilecek en yuksek hiz
+    //     v_max = sqrt(MPC_ACC_HOR * kabul_yaricapi * tan(alpha / 2))
+    // ile sinirlidir (alpha = gelen ve giden bacak arasindaki ac; duz gidiste
+    // 180 derece, keskin donuste kucuk). Yani yaricap kucukse arac waypoint'i
+    // tutturabilmek icin YAVASLAR - istenen hiz ne olursa olsun.
+    //
+    // MAVSDK, deger verilmediginde bunu 3 m'ye sabitler; bu PX4'un kendi
+    // NAV_ACC_RAD varsayilanindan (10 m) bile dardir. Varsayilani 10 m yaparak
+    // araci kendi ayarindan daha sikiya zorlamiyoruz.
+    //
+    // Buyutmek hizi artirir ama waypoint'i daha genis bir koridordan gecmek
+    // demektir; keskin donuslerde kose kesilir. GCS waypoint bazinda
+    // "acceptance_radius" gonderirse o deger kazanir.
+    float acceptance_radius_m = 10.0f;
+
+    // Yalnizca yukleme sonrasi teshis ciktisi icin: aracin MPC_ACC_HOR degeri.
+    // Ucusu etkilemez, sadece hangi waypoint'te hangi hiza dusulecegini
+    // hesaplayip log'a basmak icin kullanilir.
+    float horizontal_accel_m_s2 = 3.0f;
+};
+
 class ConfigManager {
 public:
     ConfigManager() = default;
@@ -216,6 +241,10 @@ public:
             loadDropConfig(config_json["drop"]);
         }
 
+        if (config_json.contains("mission") && config_json["mission"].is_object()) {
+            loadMissionConfig(config_json["mission"]);
+        }
+
         if (photo_stream.enabled && photo_stream.port == gcs_port) {
             std::cerr << "ConfigManager: photo_stream.port (" << photo_stream.port
                       << ") is the same as the GCS port; photo streaming disabled.\n";
@@ -228,8 +257,28 @@ public:
     CameraConfig camera;
     PhotoStreamConfig photo_stream;
     DropConfig drop;
+    MissionConfig mission;
 
 private:
+    void loadMissionConfig(const nlohmann::json& j) {
+        readFloatRange(j, "acceptance_radius_m", mission.acceptance_radius_m, 0.5f, 200.0f);
+        readFloatRange(j, "horizontal_accel_m_s2", mission.horizontal_accel_m_s2, 0.5f, 20.0f);
+    }
+
+    static void readFloatRange(const nlohmann::json& j, const char* key, float& out, float min,
+                               float max) {
+        if (!j.contains(key) || !j[key].is_number()) {
+            return;
+        }
+        const float value = j[key].get<float>();
+        if (!(value >= min && value <= max)) {
+            std::cerr << "ConfigManager: mission." << key << " out of range (" << value
+                      << "), keeping " << out << ".\n";
+            return;
+        }
+        out = value;
+    }
+
     void loadPhotoStreamConfig(const nlohmann::json& j) {
         readBool(j, "enabled", photo_stream.enabled);
         readInt(j, "photo_stream", "port", photo_stream.port, 1, 65535);

@@ -4,6 +4,7 @@
 #include "../../eventbus/EventBus.h"
 #include "../../eventbus/Events.h"
 #include "../../mission/Waypoint.h"
+#include "../../config/ConfigManager.h"
 #include <unordered_map>
 #include <functional>
 #include <iostream>
@@ -14,7 +15,8 @@
 
 class GCSMissionHandler {
     public:
-        GCSMissionHandler(EventBus& bus) : bus(bus) {}
+        GCSMissionHandler(EventBus& bus, const MissionConfig& config)
+            : bus(bus), config(config) {}
         ~GCSMissionHandler() = default;
 
         void handleMission(const nlohmann::json& missionJson) {
@@ -29,6 +31,9 @@ class GCSMissionHandler {
             std::vector<Waypoint> waypoints;
             waypoints.reserve(missionJson["waypoints"].size());
             size_t index = 0;
+            // En son GERCEKTEN goreve yazilan hiz. Ayni hizi her waypoint'e
+            // tekrar yazmamak icin tutuluyor - asagidaki nedene bak.
+            float appliedSpeed = std::numeric_limits<float>::quiet_NaN();
 
             for (const auto& wp : missionJson["waypoints"]) {
                 const size_t wpIndex = index++;
@@ -70,7 +75,34 @@ class GCSMissionHandler {
                 item.latitude_deg = lat;
                 item.longitude_deg = lon;
                 item.relative_altitude_m = alt;
-                item.speed_m_s = speed; // Note: mavsdk::MissionRaw::MissionItem does not have speed field directly you need to change by command
+
+                // WAYPOINT'LERDE YAVASLAMANIN SEBEBI BURASI.
+                //
+                // speed_m_s sonlu birakilan HER waypoint icin MAVSDK goreve ayri
+                // bir MAV_CMD_DO_CHANGE_SPEED ogesi ekler. GCS ayni hizi (ornegin
+                // 10 m/s) her waypoint'e yazdiginda gorev
+                //     WP, SPEED, WP, SPEED, WP, SPEED, ...
+                // seklinde diziliyor. PX4 konum ICERMEYEN bir gorev ogesini
+                // isleyebilmek icin once icinde bulundugu ogeyi tamamlamis olmali;
+                // aradaki her SPEED ogesinde ayar noktasi bir dongu boyunca
+                // aracin bulundugu konuma sabitleniyor, yani arac her waypoint'te
+                // bir an duruyor ve sonra tekrar hizlaniyor.
+                //
+                // Cozum: hizi yalnizca DEGISTIGINDE yaz. Boylece 15 waypoint'lik
+                // gorevde 15 degil 1 tane DO_CHANGE_SPEED olusuyor; hiz ayni
+                // kaldigi surece aradaki waypoint'ler saf NAV_WAYPOINT olarak
+                // arka arkaya gelir ve PX4 duraksamadan gecer.
+                //
+                // Ayrica speed_m_s'in MAVSDK varsayilani NaN'dir ve "hizi
+                // degistirme" demektir; buraya 0 yazmak sonlu bir deger oldugu
+                // icin hedef hizi 0 m/s olan bir DO_CHANGE_SPEED urettiriyordu.
+                if (speed > 0.0f && !(std::isfinite(appliedSpeed) &&
+                                      std::fabs(speed - appliedSpeed) < 0.01f)) {
+                    // Not: mavsdk::MissionRaw::MissionItem'da hiz alani yoktur,
+                    // orada ayri bir DO_CHANGE_SPEED komutu gerekir.
+                    item.speed_m_s = speed;
+                    appliedSpeed = speed;
+                }
                 item.is_fly_through = boolOr(wp, "is_fly_through", true);
 
                 // Fixed-wing ve genel parametreler
@@ -107,9 +139,26 @@ class GCSMissionHandler {
                     item.loiter_time_s = floatOr(wp, "loiter_time_s", 0.0f);
                 }
 
+                // KABUL YARICAPI - waypoint'te tasinabilen hizi DOGRUDAN belirler.
+                //
+                // PX4 cok rotorluda bir waypoint'ten gecis hizi
+                //     v_max = sqrt(MPC_ACC_HOR * yaricap * tan(alpha / 2))
+                // ile sinirli (alpha = bacaklar arasindaki ac). Alan bos
+                // birakilirsa MAVSDK 3 m'ye sabitliyor; bu PX4'un kendi
+                // NAV_ACC_RAD varsayilanindan (10 m) bile dar, yani arac
+                // istenen hiz 20 m/s olsa bile waypoint'i tutturmak icin
+                // yavasliyor. Varsayilan artik config'ten geliyor.
+                //
+                // GCS bu alani "acceptance_radius" adiyla gonderiyor; yalnizca
+                // "acceptance_radius_m" aranirsa deger sessizce dusuyordu.
                 if (wp.contains("acceptance_radius_m")) {
                     item.acceptance_radius_m =
-                        floatOr(wp, "acceptance_radius_m", std::numeric_limits<float>::quiet_NaN());
+                        floatOr(wp, "acceptance_radius_m", config.acceptance_radius_m);
+                } else if (wp.contains("acceptance_radius")) {
+                    item.acceptance_radius_m =
+                        floatOr(wp, "acceptance_radius", config.acceptance_radius_m);
+                } else {
+                    item.acceptance_radius_m = config.acceptance_radius_m;
                 }
 
                 if (wp.contains("yaw_deg")) {
@@ -140,6 +189,26 @@ class GCSMissionHandler {
                     }
                 }
 
+                // Fotograf waypoint'inde arac yavaslamamali: fly-through
+                // OTOMATIK acilir. MAVSDK bunu NAV_WAYPOINT param1'i (bekleme
+                // suresi) 0.5 s yerine 0 s ve kabul yaricapi 1 m yerine 3 m
+                // olarak kodlar - yani arac waypoint'te durup tekrar hizlanmaz.
+                if (item.camera_action == mavsdk::Mission::MissionItem::CameraAction::TakePhoto) {
+                    if (!item.is_fly_through) {
+                        std::cout << "GCSMissionHandler: Waypoint #" << wpIndex
+                                  << " fotograf cekiyor, is_fly_through otomatik true yapildi.\n";
+                        item.is_fly_through = true;
+                    }
+                    // loiter_time_s > 0 fly-through'un tam tersidir: MAVSDK araya
+                    // bir NAV_DELAY ogesi koyar ve arac waypoint'te bekler.
+                    if (std::isfinite(item.loiter_time_s) && item.loiter_time_s > 0.0f) {
+                        std::cout << "GCSMissionHandler: Waypoint #" << wpIndex
+                                  << " fotograf waypoint'i; fly-through ile celisen loiter_time_s ("
+                                  << item.loiter_time_s << " s) yok sayildi.\n";
+                        item.loiter_time_s = std::numeric_limits<float>::quiet_NaN();
+                    }
+                }
+
                 Waypoint waypoint;
                 waypoint.type = MissionType::MAV_MISSION;
                 waypoint.missionItem = item;
@@ -164,6 +233,7 @@ class GCSMissionHandler {
 
     private:
         EventBus& bus;
+        MissionConfig config;
 
         // ---- Tip guvenli JSON okuyucular -------------------------------------
         // nlohmann operator[]/value() yanlis tipli alanlarda json::type_error

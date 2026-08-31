@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#include <limits>
 
 class GCSRawMissionHandler {
     public:
@@ -166,6 +167,14 @@ class GCSRawMissionHandler {
             return getFloat(j, key, value) ? value : fallback;
         }
 
+        // MAVLink'te "bu alani kullanma" NaN ile ifade edilir. Ozellikle yaw
+        // (param4) icin kritik: sonlu bir deger yazmak araca "bu waypoint'te su
+        // yone don" demektir; 0.0 varsayilani her waypoint'te KUZEYE donmeyi
+        // emreder ve arac donusu tamamlamak icin durur.
+        static float floatOrNan(const nlohmann::json& j, const char* key) {
+            return floatOr(j, key, std::numeric_limits<float>::quiet_NaN());
+        }
+
         static bool boolOr(const nlohmann::json& j, const char* key, bool fallback) {
             if (!j.contains(key)) {
                 return fallback;
@@ -222,7 +231,7 @@ class GCSRawMissionHandler {
             setPosition(item, lat, lon);
             item.z = alt;
             item.param1 = floatOr(wp, "min_pitch", 0.0f); // minimum pitch
-            item.param4 = floatOr(wp, "yaw_deg", 0.0f);   // yaw angle
+            item.param4 = floatOrNan(wp, "yaw_deg");      // yaw angle, NaN = mevcut yon
             item.autocontinue = 1;
             return true;
         }
@@ -244,9 +253,33 @@ class GCSRawMissionHandler {
             item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
             setPosition(item, lat, lon);
             item.z = alt;
-            item.autocontinue = boolOr(wp, "is_fly_through", true) ? 1 : 0;
-            item.param2 = floatOr(wp, "acceptance_radius", 5.0f);
-            item.param4 = floatOr(wp, "yaw_deg", 0.0f);
+
+            // Fotograf waypoint'inde arac yavaslamamali: her kare ayni hizda,
+            // ayni irtifada gecilsin diye fly-through OTOMATIK acilir.
+            bool fly_through = boolOr(wp, "is_fly_through", true);
+            if (wantsPhoto(wp) && !fly_through) {
+                std::cout << "GCSRawMissionHandler: Waypoint #" << wpIndex
+                          << " fotograf cekiyor, is_fly_through otomatik true yapildi.\n";
+                fly_through = true;
+            }
+
+            // DIKKAT: fly-through NAV_WAYPOINT'in param1'idir (waypoint'te
+            // bekleme suresi, 0 = hic durma). autocontinue ile ILGISI YOKTUR:
+            // autocontinue = 0 aracin gorevi o ogede tamamen duraklatmasi
+            // demektir, eskiden is_fly_through yanlislikla oraya yaziliyordu.
+            item.param1 = fly_through ? 0.0f : floatOr(wp, "hold_time_s", 1.0f);
+            // Kabul yaricapi (param2): GCS bir deger vermediyse 0 gonderilir ve
+            // PX4 kendi NAV_ACC_RAD parametresini kullanir. Buraya sabit 5 m
+            // yazmak, araca ayarlanmis yaricaptan daha DAR bir hedef dayatip
+            // waypoint'i tam tutturmak icin yavaslamasina yol aciyordu.
+            item.param2 = floatOr(wp, "acceptance_radius", 0.0f);
+            // param3 = gecis yaricapi; 0 = waypoint'in tam icinden gec.
+            item.param3 = floatOr(wp, "pass_radius", 0.0f);
+            // yaw_deg gonderilmediyse NaN: arac mevcut yon modunu korur. Burada
+            // 0.0 kullanmak her waypoint'te kuzeye donme emri demekti ve arac
+            // donusu bitirmek icin waypoint'te yavasliyordu.
+            item.param4 = floatOrNan(wp, "yaw_deg");
+            item.autocontinue = 1;
             return true;
         }
 
@@ -284,7 +317,7 @@ class GCSRawMissionHandler {
             item.frame = MAV_FRAME_GLOBAL_RELATIVE_ALT_INT;
             setPosition(item, lat, lon);
             item.z = 0.0f;
-            item.param4 = floatOr(wp, "yaw_deg", 0.0f); // pist heading
+            item.param4 = floatOrNan(wp, "yaw_deg"); // pist heading, NaN = serbest
             item.autocontinue = 1;
             return true;
         }
@@ -310,7 +343,10 @@ class GCSRawMissionHandler {
             item.param2 = floatOr(wp, "loiter_radius", 30.0f);   // Loiter radius (m)
             item.param3 = 0.0f;                                  // Empty (not used)
             item.param4 = floatOr(wp, "exit_xtrack", 0.0f);      // 0=center, 1=exit location
-            item.autocontinue = boolOr(wp, "is_fly_through", true) ? 1 : 0;
+            // NAV_LOITER_TO_ALT'ta fly-through kavrami param4 (exit_xtrack) ile
+            // ifade edilir; autocontinue her zaman 1 olmali, aksi halde gorev
+            // bu ogede duraklar.
+            item.autocontinue = 1;
             return true;
         }
 };

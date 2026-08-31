@@ -32,6 +32,10 @@
         "send_timeout_ms": 15000,
         "max_clients": 4
     },
+    "mission": {
+        "acceptance_radius_m": 10.0,
+        "horizontal_accel_m_s2": 3.0
+    },
     "drop": {
         "enabled": true,
         "chip": 0,
