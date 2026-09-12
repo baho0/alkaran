@@ -3,6 +3,7 @@
 #include <memory>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <iostream>
@@ -78,6 +79,8 @@ public:
         int flags = fcntl(_client_fd, F_GETFL, 0);
         fcntl(_client_fd, F_SETFL, flags | O_NONBLOCK);
 
+        enableKeepalive(_client_fd);
+
         return true;
     }
 
@@ -152,6 +155,23 @@ public:
     }
 
 private:
+    // Radyo/telsiz gibi linklerde bağlantı FIN/RST göndermeden sessizce
+    // kopabilir; keepalive olmadan bu ancak OS'un TCP retransmisyon zaman
+    // asimi (dakikalar surebilir) sonunda send() hatasiyla fark edilirdi. Bu
+    // ayarla ~4 saniye (1s idle + 3 * 1s prob) sessizlik sonrasi kopuk
+    // baglanti send()/read() uzerinde ETIMEDOUT/EPIPE olarak yakalanir.
+    static void enableKeepalive(int fd) {
+        int enable = 1;
+        setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &enable, sizeof(enable));
+
+        int idle = 1;      // ilk probdan once beklenecek bosta kalma suresi (sn)
+        int interval = 1;  // problar arasi sure (sn)
+        int count = 3;     // kopuk sayilmadan once gonderilecek prob sayisi
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+    }
+
     void processReceiveBuffer() {
         // Asilan bir mesajin kalanini at: bir sonraki newline'a kadar ilerle.
         if (_resyncing) {
