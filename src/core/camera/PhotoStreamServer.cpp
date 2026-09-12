@@ -131,8 +131,12 @@ void PhotoStreamServer::enqueue(Item item) {
         return;
     }
 
-    // Hic istemci yoksa akisa gerek yok: fotograf zaten diskte duruyor.
-    if (_client_count.load() == 0) {
+    // Hic istemci yoksa VE bir gonderimin ortasinda kopmus bir istemciyi
+    // beklemiyorsak akisa gerek yok: fotograf zaten diskte duruyor. Ama bir
+    // istemci gonderim sirasinda koptuysa (_awaiting_reconnect), araya giren
+    // cekimler de kuyruga yazilmaya devam etmeli; yoksa yeniden baglanan
+    // istemci bu cekimleri hic goremez.
+    if (_client_count.load() == 0 && !_awaiting_reconnect.load()) {
         if (item.kind == ItemKind::Photo && !_warned_no_client.exchange(true)) {
             std::cout << "PhotoStreamServer: No client connected on port " << _config.port
                       << "; photos stay on disk and are not streamed.\n";
@@ -310,6 +314,9 @@ void PhotoStreamServer::acceptClient() {
     _clients.push_back(std::move(client));
     _client_count.store(_clients.size());
     _warned_no_client.store(false);
+    // Bir istemci baglaninca artik kuyruk bosaltilabilir; yarim kalmis bir
+    // gonderim varsa kaldigi yerden (kuyrugun basindaki oge) devam edecek.
+    _awaiting_reconnect.store(false);
 
     std::cout << "PhotoStreamServer: Client connected from " << _clients.back().peer << " ("
               << _clients.size() << " total)"
@@ -318,6 +325,12 @@ void PhotoStreamServer::acceptClient() {
 
 void PhotoStreamServer::drainQueue() {
     while (_running) {
+        // Istemci yokken kuyruk bosaltilmaz: serverLoop poll ile baglanti
+        // kabul etmeye devam ettigi icin bu bloklamadan, asenkron bir
+        // bekleyis olur. Istemci baglanir baglanmaz kaldigi yerden devam eder.
+        if (_clients.empty()) {
+            return;
+        }
         Item item;
         {
             std::lock_guard<std::mutex> lock(_queue_mutex);
@@ -329,6 +342,11 @@ void PhotoStreamServer::drainQueue() {
         }
         handle(item);
     }
+}
+
+void PhotoStreamServer::requeueFront(const Item& item) {
+    std::lock_guard<std::mutex> lock(_queue_mutex);
+    _queue.push_front(item);
 }
 
 void PhotoStreamServer::handle(const Item& item) {
@@ -375,6 +393,10 @@ void PhotoStreamServer::sendPhoto(const Item& item) {
         sendBegin(); // "begin" kaybolduysa bile cerceve dogru kapansin
     }
     if (_clients.empty()) {
+        // Istemci sendBegin() sirasinda koptu: fotografi kuyrugun basina
+        // geri koy, yeniden baglanan istemci bastan (temiz begin ile) alsin.
+        _awaiting_reconnect = true;
+        requeueFront(item);
         return;
     }
 
@@ -405,6 +427,15 @@ void PhotoStreamServer::sendPhoto(const Item& item) {
               << " bytes) to " << _clients.size() << " client(s).\n";
 
     broadcast(header.dump() + "\n", bytes);
+
+    if (_clients.empty()) {
+        // Son istemci tam gonderim sirasinda koptu: cerceve yarim kaldi.
+        // Yeniden baglanacak istemci onceki yari veriyi degil, bu fotografin
+        // tamamini bastan (yeni bir begin ile) alsin diye kuyruga geri koy.
+        _frame_open = false;
+        _awaiting_reconnect = true;
+        requeueFront(item);
+    }
 }
 
 void PhotoStreamServer::sendError(const Item& item) {

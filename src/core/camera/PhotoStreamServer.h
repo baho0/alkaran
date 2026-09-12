@@ -88,6 +88,7 @@ private:
     void closeListenSocket();
     void acceptClient();
     void drainQueue();
+    void requeueFront(const Item& item);
 
     void handle(const Item& item);
     void sendBegin();
@@ -124,4 +125,10 @@ private:
     // Kamera is parcacigi "istemci var mi" diye buna bakar.
     std::atomic<size_t> _client_count{0};
     std::atomic<bool> _warned_no_client{false};
+
+    // Bir fotograf gonderim sirasinda kopan istemciyi bekliyoruz: bu true
+    // iken kamera is parcacigi hicbir istemci olmasa bile kuyruga yazmaya
+    // devam eder (aksi halde yeniden baglanan istemci araya giren cekimleri
+    // hic goremezdi).
+    std::atomic<bool> _awaiting_reconnect{false};
 };
