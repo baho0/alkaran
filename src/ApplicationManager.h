@@ -46,7 +46,7 @@ private:
     std::unique_ptr<PhotoStreamServer> photoStreamServer;
     std::unique_ptr<CameraManager> cameraManager;
     std::unique_ptr<DropManager> dropManager;
-    Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::GroundStation}};
+    Mavsdk mavsdk{Mavsdk::Configuration{ComponentType::CompanionComputer}};
     void initialize();
     void configure();
     // Thread govdelerini sarar: kacan bir exception surecin cokmesine degil
