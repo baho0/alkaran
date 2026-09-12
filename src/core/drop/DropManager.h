@@ -61,7 +61,7 @@ private:
 
         std::mutex mutex;
         std::condition_variable cv;
-        bool drop_pending = false;  // GCS'ten gelen birakma istegi
+        int pending_drops = 0;      // GCS'ten gelen, henuz islenmemis birakma istegi sayisi
         bool close_pending = false; // acilis kurulumu
         bool busy = false;          // dizi su an calisiyor
     };

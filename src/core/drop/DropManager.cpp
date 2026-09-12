@@ -97,21 +97,13 @@ void DropManager::start() {
             return;
         }
 
-        bool accepted = false;
+        // Ayni goz icin birden fazla birakma istegi kuyruga alinir: goz o an
+        // mesgulse istek reddedilmez, mevcut dizi bitince sirayla calisir. Bu
+        // sayede ayni drop_id ikinci kez gelirse servo ikinci kez de hareket
+        // eder.
         {
             std::lock_guard<std::mutex> lock(runner->mutex);
-            // Devam eden bir dizi varsa istek kuyruga ALINMAZ, reddedilir:
-            // saniyeler sonra tetiklenecek bir birakma hedeften onlarca metre
-            // uzakta gerceklesirdi.
-            if (!runner->busy && !runner->drop_pending && !runner->close_pending) {
-                runner->drop_pending = true;
-                accepted = true;
-            }
-        }
-
-        if (!accepted) {
-            publishResult(event.drop_id, false, "a drop sequence is already running on this bay");
-            return;
+            ++runner->pending_drops;
         }
         runner->cv.notify_one();
     });
@@ -151,15 +143,17 @@ void DropManager::runnerLoop(ServoRunner& runner) {
         {
             std::unique_lock<std::mutex> lock(runner.mutex);
             runner.cv.wait(lock, [this, &runner]() {
-                return !_running || runner.drop_pending || runner.close_pending;
+                return !_running || runner.pending_drops > 0 || runner.close_pending;
             });
             if (!_running) {
                 return;
             }
             do_close = runner.close_pending;
-            do_drop = runner.drop_pending;
+            do_drop = runner.pending_drops > 0;
             runner.close_pending = false;
-            runner.drop_pending = false;
+            if (do_drop) {
+                --runner.pending_drops;
+            }
             runner.busy = true;
         }
 
