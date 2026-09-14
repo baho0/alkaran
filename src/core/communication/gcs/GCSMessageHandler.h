@@ -13,6 +13,8 @@ struct TelemetryData
     double longitude = 0.0;
     // Kalkis noktasina gore (goreli) irtifa - GCS bu degeri gosterir.
     double relative_altitude = 0.0;
+    // Deniz seviyesine gore (AMSL/absolute) irtifa.
+    double absolute_altitude = 0.0;
     double battery = 0.0;
     std::string status = "UNKNOWN";
     double yaw = 0.0;
@@ -90,6 +92,7 @@ private:
         messageJson["telemetry"]["lat"] = telemetryData.latitude;
         messageJson["telemetry"]["lon"] = telemetryData.longitude;
         messageJson["telemetry"]["alt"] = telemetryData.relative_altitude;
+        messageJson["telemetry"]["alt_amsl"] = telemetryData.absolute_altitude;
         messageJson["telemetry"]["battery"] = telemetryData.battery;
         messageJson["telemetry"]["speed"] = telemetryData.speed;
         messageJson["telemetry"]["status"] = telemetryData.status;

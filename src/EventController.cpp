@@ -27,10 +27,10 @@ void EventController::init(EventBus& bus) {
         this->gcsMessageHandler->updateTelemetry([&event](TelemetryData& telemetry) {
             telemetry.latitude = event.latitude;
             telemetry.longitude = event.longitude;
-            // GCS'e goreli irtifa gider (kalkis noktasi = 0). AMSL degeri
-            // (1000'lerde) operator icin anlamsiz; mutlak irtifa sadece
-            // dahili "goto" cevrimi icin saklanir (bkz. lastAbsoluteAltitude).
+            // GCS'e hem goreli (kalkis noktasina gore) hem de mutlak
+            // (AMSL/deniz seviyesi) irtifa gonderilir.
             telemetry.relative_altitude = event.relative_altitude;
+            telemetry.absolute_altitude = event.altitude;
         });
     });
 
